@@ -45,6 +45,7 @@ export const shownDay = entry => entry?.clockDay ?? entry?.day;
 // A weather's Beam note and Vigilance DIS are its sentences (Remaining Sources chunk 2c-i, 2026-10-07);
 // BEAM_STORMS lives in weather-data.js, which builds them.
 import { weatherSentencesOf } from "../item/remaining-effects.js";
+import { addTokenTool, evaluateRoll } from "../compat.js";
 
 const SCOPE = "vaarn";
 const SETTING_STATE = "weatherState";
@@ -150,7 +151,7 @@ export async function rollDay()
   }
 
   const s = state();
-  const roll = await new Roll("1d6").evaluate();
+  const roll = await evaluateRoll(new Roll("1d6"));
   const d = roll.total - 1;
   const dir = DIRECTIONS[d];
   const to = step(s.q, s.r, d);
@@ -373,7 +374,7 @@ export class VaarnWeatherApp extends Application
   /** @override */
   static get defaultOptions()
   {
-    return mergeObject(super.defaultOptions, {
+    return foundry.utils.mergeObject(super.defaultOptions, {
       id: "vaarn-weather",
       classes: ["knave", "vaarn-weather"],
       template: "systems/vaarn/templates/apps/weather.html",
@@ -496,15 +497,12 @@ export function registerWeatherControls()
   Hooks.on("getSceneControlButtons", controls =>
   {
     if (!game.user.isGM) return;
-    const tokens = controls.find(c => c.name === "token");
-    if (!tokens) return;
-    tokens.tools.push({
+    // The controls changed shape in v13: compat.js addTokenTool.
+    addTokenTool(controls, {
       name: "vaarn-weather",
       title: "Desert Weather",
       icon: "fas fa-cloud-sun",
-      button: true,
-      visible: true,
-      onClick: () => new VaarnWeatherApp().render(true)
-    });
+      visible: true
+    }, () => (Object.values(ui.windows).find(w => w instanceof VaarnWeatherApp) ?? new VaarnWeatherApp()).render(true));
   });
 }

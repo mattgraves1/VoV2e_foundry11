@@ -114,9 +114,11 @@ export async function syncCrewOwnership(vehicle)
   for(const g of grants)
   {
     if(want.has(g.userId)) { kept.push(g); continue; }
-    // null = the user had no explicit level; removing the key restores the
-    // vehicle's default rather than writing NONE over it.
-    if(g.before === null) update[`ownership.-=${g.userId}`] = null;
+    // null = the user had no explicit level; INHERIT restores the vehicle's
+    // default rather than writing NONE over it. Not a `-=` key removal:
+    // Foundry 14 ignores that on ownership, and the cleared gunner stayed
+    // Owner (found on 14.371, Group 677). INHERIT means the same everywhere.
+    if(g.before === null) update[`ownership.${g.userId}`] = CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT;
     else update[`ownership.${g.userId}`] = g.before;
   }
 

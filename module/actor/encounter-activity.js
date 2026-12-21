@@ -16,6 +16,7 @@
  */
 
 import { ROLLTABLES } from "./rolltable-data.js";
+import { evaluateRoll, resultChatText } from "../compat.js";
 
 export const ACTIVITY_SOURCE = "Bestiary/Encounter Activity.md :: Encounter Activity";
 const table = () => ROLLTABLES.find(t => t.source === ACTIVITY_SOURCE);
@@ -56,7 +57,7 @@ export const BOOK_ENCOUNTER_TABLES = new Set(ROLLTABLES.filter(t => BOOK_ENCOUNT
 /** Roll 2d6 on the table. Foundry only. */
 export async function rollActivity()
 {
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await evaluateRoll(new Roll("2d6"));
   return activityFor(roll.total);
 }
 
@@ -68,7 +69,7 @@ export async function rollActivityWith(entries)
 {
   const activity = await rollActivity();
   if(!activity.again || !entries?.length) return { activity, other: null };
-  const roll = await new Roll(`1d${entries.length}`).evaluate();
+  const roll = await evaluateRoll(new Roll(`1d${entries.length}`));
   return { activity, other: entries[roll.total - 1] ?? null };
 }
 
@@ -105,7 +106,7 @@ export function registerActivityOnDraws()
         // a card rolled on a smaller die (a settlement's Overview, Settlement Encounter Roll) rolls its second on it too
         const die = Number(message.getFlag("vaarn", "encounterDie")) || null;
         const r = (await table.roll(die ? { roll: new Roll(`1d${die}`) } : {})).results[0];
-        const text = String(r?.getChatText?.() ?? r?.text ?? "").replace(/<[^>]+>/g, "").trim();
+        const text = String(r ? resultChatText(r) : "").replace(/<[^>]+>/g, "").trim();
         if(text)
         {
           // every creature it names, each from its own pack (Book Encounter Table Spawn, 2026-10-12)

@@ -53,6 +53,7 @@ import { makeFolderResolver, buildDescription, desiredResults } from "./actor/ro
 import { buildPackItems } from "./item/pack-items.js";
 import { MUSIC_PLAYLIST } from "./music-data.js";
 import { stableId, withStableIds, contentHash } from "./stable-id.js";
+import { filePicker } from "./compat.js";
 
 const BESTIARY_PACK = "vaarn.bestiary";
 const PETS_PACK = "vaarn.pets";
@@ -325,7 +326,7 @@ const MACRO_ICON = "icons/svg/dice-target.svg";
 /** The shipped macro files as { file, name, command }, read fresh from disk. */
 export async function readShippedMacros()
 {
-  const listing = await FilePicker.browse("data", MACRO_DIR);
+  const listing = await filePicker().browse("data", MACRO_DIR);
   const paths = (listing?.files ?? []).map(f => decodeURIComponent(String(f))).filter(f => f.endsWith(".js"));
   const out = [];
   for(const path of paths)
@@ -333,7 +334,8 @@ export async function readShippedMacros()
     const file = path.split("/").pop();
     // Cachebust, or the browser can serve the copy it fetched last load and
     // the pack would be "synced" to a stale file.
-    const res = await fetch(`/${path}?cb=${Date.now()}`);
+    // getRoute: under a routePrefix the data folder is served at /<prefix>/.
+    const res = await fetch(`${foundry.utils.getRoute(path)}?cb=${Date.now()}`);
     if(!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
     const command = (await res.text()).replace(/\r\n?/g, "\n").replace(/\s+$/, "");
     const header = command.match(/^\s*\*\s*Vaarn:\s*(.+?)\s*$/m);
@@ -463,65 +465,86 @@ export function registerPackBuild()
   Hooks.once("init", () => game.settings.register("vaarn", FINGERPRINT_SETTING,
     { scope: "world", config: false, type: Object, default: {} }));
 
+  // Pack Sync Ready Signal (2026-10-17, Matt): what a world's own module needs
+  // to change the system's packs safely - when this load's sync has finished
+  // (packsReady, resolved on every client, with the report or null), and the one
+  // unlock queue every pack write goes through (withUnlocked; every compendium
+  // lock is one world setting, see withUnlocked). Matt's personal token-art
+  // module writes its art into the creature packs after the sync this way.
+  Hooks.once("init", () => { game.system.api = { ...(game.system.api ?? {}), withUnlocked, packsReady }; });
+
   Hooks.once("ready", async () =>
   {
-    // The macro pack first and on its own: it runs on every load, and a
-    // failure in it must not stop the empty-pack build below, or the reverse.
-    try
-    {
-      const m = await syncMacroPack();
-      if(m && (m.created || m.updated || m.deleted))
-      {
-        const parts = [];
-        if(m.created) parts.push(`added ${m.created}`);
-        if(m.updated) parts.push(`updated ${m.updated}`);
-        if(m.deleted) parts.push(`removed ${m.deleted}`);
-        ui.notifications.info(`Vaarn: Vaarn Macros compendium ${parts.join(", ")} to match the system's macro files.`);
-      }
-    }
-    catch(err)
-    {
-      console.error("Vaarn | macro pack sync failed:", err);
-      ui.notifications.error(`Vaarn: could not update the Vaarn Macros compendium — ${err.message}. See the console.`);
-    }
-
-    // Music on its own for the same reason.
-    try
-    {
-      const m = await syncMusicPack();
-      if(m) ui.notifications.info(`Vaarn: Vaarn Music compendium ${m.rebuilt ? "updated" : "built"} (${m.tracks} tracks).`);
-    }
-    catch(err)
-    {
-      console.error("Vaarn | music pack sync failed:", err);
-      ui.notifications.error(`Vaarn: could not update the Vaarn Music compendium — ${err.message}. See the console.`);
-    }
-
-    // The data packs (Compendium Sync on Data Change, 2026-10-14).
-    let report;
-    try { report = await syncDataPacks(); }
-    catch(err)
-    {
-      console.error("Vaarn | pack sync failed:", err);
-      return;
-    }
-    if(!report) return;                            // not the designated GM
-
-    if(report.done.length)
-    {
-      const list = report.done.map(d => `${d.label} (${d.count})`);
-      const verb = report.done.every(d => d.built) ? "built" : "updated";
-      // Say when art was skipped. Silence here would look identical to a
-      // build that simply had no art to place.
-      const artNote = report.done.some(d => d.label === "Bestiary") && !report.art
-        ? " Token art is not installed, so creatures use Foundry's default icon."
-        : "";
-      ui.notifications.info(`Vaarn: ${verb} the ${list.join(", ")} compendium${list.length === 1 ? "" : "s"} to match the system's data.${artNote}`);
-    }
-    if(report.errors.length)
-      // Only what a release install contains (foundry-system-index.csv "Pack
-      // Build Error Names Only Shipped Files", RULED 2026-09-27 by Matt): the
-      // fallback is the sync itself - a failed pack is tried again on the next load.
-      ui.notifications.error(`Vaarn: pack build had errors — ${report.errors.join("; ")}. Reload the world to try again. Details are in the console (F12).`);
+    let report = null;
+    try { report = await readyBuild(); }
+    finally { resolvePacksReady(report ?? null); }
   });
+}
+
+/** Resolved when this load's pack sync has finished - see registerPackBuild. */
+let resolvePacksReady;
+const packsReady = new Promise(resolve => { resolvePacksReady = resolve; });
+
+/** Every pack build a world load makes, in order. Returns the data packs' report, or null. */
+async function readyBuild()
+{
+  // The macro pack first and on its own: it runs on every load, and a
+  // failure in it must not stop the empty-pack build below, or the reverse.
+  try
+  {
+    const m = await syncMacroPack();
+    if(m && (m.created || m.updated || m.deleted))
+    {
+      const parts = [];
+      if(m.created) parts.push(`added ${m.created}`);
+      if(m.updated) parts.push(`updated ${m.updated}`);
+      if(m.deleted) parts.push(`removed ${m.deleted}`);
+      ui.notifications.info(`Vaarn: Vaarn Macros compendium ${parts.join(", ")} to match the system's macro files.`);
+    }
+  }
+  catch(err)
+  {
+    console.error("Vaarn | macro pack sync failed:", err);
+    ui.notifications.error(`Vaarn: could not update the Vaarn Macros compendium — ${err.message}. See the console.`);
+  }
+
+  // Music on its own for the same reason.
+  try
+  {
+    const m = await syncMusicPack();
+    if(m) ui.notifications.info(`Vaarn: Vaarn Music compendium ${m.rebuilt ? "updated" : "built"} (${m.tracks} tracks).`);
+  }
+  catch(err)
+  {
+    console.error("Vaarn | music pack sync failed:", err);
+    ui.notifications.error(`Vaarn: could not update the Vaarn Music compendium — ${err.message}. See the console.`);
+  }
+
+  // The data packs (Compendium Sync on Data Change, 2026-10-14).
+  let report;
+  try { report = await syncDataPacks(); }
+  catch(err)
+  {
+    console.error("Vaarn | pack sync failed:", err);
+    return;
+  }
+  if(!report) return;                            // not the designated GM
+
+  if(report.done.length)
+  {
+    const list = report.done.map(d => `${d.label} (${d.count})`);
+    const verb = report.done.every(d => d.built) ? "built" : "updated";
+    // Say when art was skipped. Silence here would look identical to a
+    // build that simply had no art to place.
+    const artNote = report.done.some(d => d.label === "Bestiary") && !report.art
+      ? " Token art is not installed, so creatures use Foundry's default icon."
+      : "";
+    ui.notifications.info(`Vaarn: ${verb} the ${list.join(", ")} compendium${list.length === 1 ? "" : "s"} to match the system's data.${artNote}`);
+  }
+  if(report.errors.length)
+    // Only what a release install contains (foundry-system-index.csv "Pack
+    // Build Error Names Only Shipped Files", RULED 2026-09-27 by Matt): the
+    // fallback is the sync itself - a failed pack is tried again on the next load.
+    ui.notifications.error(`Vaarn: pack build had errors — ${report.errors.join("; ")}. Reload the world to try again. Details are in the console (F12).`);
+  return report;
 }

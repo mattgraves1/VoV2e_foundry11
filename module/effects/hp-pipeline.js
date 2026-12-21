@@ -35,7 +35,7 @@ import { noHealRule } from "../actor/deprived.js";
 import { startBurning } from "../combat/apply-to-target.js";
 import { suppressesDeath, suppressionMsg } from "../combat/fatality.js";
 import { isSpirit, fadeMessage } from "../actor/spirit.js";
-import { offerSplit } from "../actor/bestiary-spawn.js";
+import { offerSplit, offerDeathBirth } from "../actor/bestiary-spawn.js";
 import { gmHP } from "../actor/hidden-hp.js";
 import { TEMP_HP_FIELD, tempHpOf, soakDamage, soakLine } from "../combat/temp-hp.js";
 import { protectorsOf, wouldKill } from "../combat/protector.js";
@@ -48,6 +48,7 @@ import { computeGate } from "./gates.js";
 import { hitHealFor, killHealFor } from "./weapon-heals.js";
 // Creature attack flags from their sentences (Effect Engine: Creatures chunk 2a).
 import { creatureAttackOf } from "../item/creature-effects.js";
+import { evaluateRoll, dieFaceNow } from "../compat.js";
 
 /**
  * How far a berserk frenzy reaches — "melee", "all", or null for none.
@@ -248,9 +249,9 @@ export function doDamage(sheet, token, dmg, isMelee, item, rollMultiplier = 1, c
     // that weapon's damage and takes that weapon's damage type.
     if(boostBy && size)
     {
-      const extra = new Roll(`1${size}`);
-      extra.evaluate({async: false});
-      const added = extra.total * rollMultiplier;
+      // Drawn at once: doDamage is synchronous and its callers read its result
+      // straight away, and this die posts no card of its own.
+      const added = dieFaceNow(Number(size.slice(1))) * rollMultiplier;
       parts[0].amount += added;
       // The floor moves with it: one more die is one more guaranteed point.
       parts[0].min += rollMultiplier;
@@ -632,6 +633,10 @@ export function doDamage(sheet, token, dmg, isMelee, item, rollMultiplier = 1, c
   let bloodRapturousHeal = 0;
   if(outcome === "killed") bloodRapturousHeal = killHealFor(item, actor);
 
+  // Birth on Death (RULED 2026-10-17, Matt): a creature that births others
+  // when it dies offers the Referee a card - only when an attack kills it.
+  if(outcome === "killed") offerDeathBirth(actor);
+
   return { vampiricHeal, bloodRapturousHeal, drainHeal, killed: outcome === "killed", dealt: dmg };
 }
 
@@ -930,14 +935,14 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
     // Ego-Engine Destroyed death. A suppressed death still records nothing.
     const update = setHP ? {'system.health.value': clampedHP} : {};
     if(!suppressed)
-      update['system.wounds'] = [...duplicate(actor.system.wounds ?? []),
+      update['system.wounds'] = [...foundry.utils.duplicate(actor.system.wounds ?? []),
         { hp: row.hp, name: row.name, slots: 0, effect: row.effect, deathsDoor: false, itemId: null }];
     if(Object.keys(update).length) await actor.update(update);
     return;
   }
 
-  const abilities = duplicate(actor.system.abilities);
-  const wounds = duplicate(actor.system.wounds);
+  const abilities = foundry.utils.duplicate(actor.system.abilities);
+  const wounds = foundry.utils.duplicate(actor.system.wounds);
   let maxHp = actor.system.health.max;
   // Armour DAMAGE, not the armour itself (2026-09-22). This used to
   // decrement system.armor.value, which for a character is rebuilt from
@@ -950,7 +955,7 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
   if(fx.maxHpDie)
   {
     let r = new Roll(fx.maxHpDie);
-    r.evaluate({async: false});
+    await evaluateRoll(r);
     maxHp -= r.total;
     msgLines.push(`Max HP -${r.total}${gmHP(actor, ` (now ${maxHp})`)}`);
   }
@@ -960,7 +965,7 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
     for(let [key, formula] of Object.entries(fx.abilityDice))
     {
       let r = new Roll(formula);
-      r.evaluate({async: false});
+      await evaluateRoll(r);
       abilities[key].woundDamage += r.total;
       msgLines.push(`${key.toUpperCase()} wound damage +${r.total} (total ${abilities[key].woundDamage}, effective bonus now ${abilities[key].value - abilities[key].woundDamage})`);
     }
@@ -978,7 +983,7 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
   if(fx.armorDie)
   {
     let r = new Roll(fx.armorDie);
-    r.evaluate({async: false});
+    await evaluateRoll(r);
     armorDamage += r.total;
     msgLines.push(`Armour damage +${r.total} (total ${armorDamage}, AV now ${Math.max(10, Number(actor.system.armor.value) - armorDamage)})`);
   }
@@ -1000,7 +1005,7 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
   if(fx.damagedItem)
   {
     const r = new Roll(fx.damagedItem);
-    r.evaluate({async: false});
+    await evaluateRoll(r);
     const hit = itemAtSlot(actor.items, r.total);
     // Broken Item State (RULED 2026-10-06 and 2026-10-09, Matt): the card marks
     // the item broken itself - carried gear only; a wound or a mutation in the
@@ -1017,7 +1022,8 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
   // intended to completely rewrite their base scores in those stats".
   if(fx.rerollScores)
   {
-    const rolled = fx.rerollScores.map(k => ({ k, ...rollAbilityBonus() }));
+    const rolled = [];
+    for(const k of fx.rerollScores) rolled.push({ k, ...(await rollAbilityBonus()) });
     msgLines.push(`New base scores to apply by hand (3d6, lowest die): ${rolled.map(x => `<b>${x.k.toUpperCase()} +${x.bonus}</b> (${x.dice.join(", ")})`).join(", ")}.`);
   }
 
@@ -1026,8 +1032,10 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
   let itemId = null;
   if(row.slots > 0)
   {
-    const cls = getDocumentClass("Item");
-    const created = await cls.create(
+    // Through the actor, not the static Item.create: gm-relay.js wraps
+    // createEmbeddedDocuments, so a player wounding a character they do not
+    // own is relayed to the GM instead of refused before the HP update.
+    const [created] = await actor.createEmbeddedDocuments("Item", [
     {
       name: `${row.name} (Wound x${row.slots})`,
       type: "wound",
@@ -1036,8 +1044,8 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
       // 2026-09-16, Matt: "let the wound declare the condition") - is its held
       // stateful sentence since chunk 2a, which stateful-effect.js reads; the
       // conditions flag it used to be written as is no longer written.
-    }, { parent: actor });
-    itemId = created.id;
+    }]);
+    itemId = created?.id ?? null;
   }
 
   wounds.push({ hp: row.hp, name: row.name, slots: row.slots, effect: row.effect, deathsDoor: fx.deathsDoor, itemId });
@@ -1079,7 +1087,7 @@ export async function applyWound(sheet, actor, newHP, depth = 0, { setHP = true 
     for(let i = 0; i < fx.rollSubWounds; i++)
     {
       let r = new Roll("3d6");
-      r.evaluate({async: false});
+      await evaluateRoll(r);
       await applyWound(sheet, actor, -r.total, depth + 1);
     }
   }
@@ -1094,12 +1102,13 @@ export async function crumbleInevitable(sheet, actor)
   await actor.update({'system.health.value': 0});
   if(suppressesDeath(actor))
     return sheet._postWoundMsg(actor, suppressionMsg("reduced to 0 HP"));
-  await getDocumentClass("Item").create({
+  // Through the actor so a player's killing blow is relayed (gm-relay.js).
+  await actor.createEmbeddedDocuments("Item", [{
     name: `${actor.name}'s Lithling Seed`,
     type: "item",
     system: { slots: 0, quantity: 1,
               description: `<p>A pebble-sized lithling seed, all that remains of ${actor.name}.</p>` }
-  }, { parent: actor });
+  }]);
   return sheet._postWoundMsg(actor, `is <b>dead</b> — <b>Inevitable</b>: ${actor.name} crumbles into iridescent dust, leaving behind a pebble-sized lithling seed.`);
 }
 

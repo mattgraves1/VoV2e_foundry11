@@ -1,6 +1,7 @@
 // Creature flags from their sentences (Effect Engine: Creatures chunk 2c-i).
 import { creatureFlagsOf } from "../item/creature-effects.js";
 import { remainingActorFlagsOf } from "../item/remaining-effects.js";
+import { tokenPlaceAt, evaluateRoll } from "../compat.js";
 /**
  * Vaarn Bestiary spawn/clone helper — work-queue.txt item 1 Phase 3's
  * shared building block. Everything else in Phase 3 (NPC Generator,
@@ -185,7 +186,7 @@ export async function spawnBeside(actor, name, count, { loyal = false, folder } 
       const angle = (2 * Math.PI * i) / Math.max(n, 1);
       const x = Math.round(token.x + Math.cos(angle) * grid);
       const y = Math.round(token.y + Math.sin(angle) * grid);
-      const tokenData = (await created.getTokenDocument({ x, y })).toObject();
+      const tokenData = (await created.getTokenDocument({ x, y, ...tokenPlaceAt(token) })).toObject();
       tokenData.actorLink = true;
       await scene.createEmbeddedDocuments("Token", [tokenData]);
     }
@@ -228,7 +229,7 @@ export async function spawnInPlace(actor, name)
   for(const token of actor.getActiveTokens?.(false, true) ?? [])
   {
     const scene = token.parent;
-    const tokenData = (await created.getTokenDocument({ x: token.x, y: token.y })).toObject();
+    const tokenData = (await created.getTokenDocument({ x: token.x, y: token.y, ...tokenPlaceAt(token) })).toObject();
     tokenData.actorLink = true;
     await scene.createEmbeddedDocuments("Token", [tokenData]);
     await scene.deleteEmbeddedDocuments("Token", [token.id]);
@@ -270,6 +271,46 @@ export async function offerSplit(actor, causes, hpAfter)
 }
 
 /**
+ * Birth on Death (foundry-system-index.csv "Birth on Death", RULED 2026-10-17
+ * by Matt): a creature whose rule births others when it dies - the Walking
+ * Womb's Foetal Predators, the Brood Mother's 2d6 Broodlings. Offered when an
+ * ATTACK kills it, never an HP edit by hand, so hp-pipeline.js's doDamage is
+ * the only caller. Whispered: the births are the Referee's, and nothing is
+ * placed until the button is clicked. The card states what the book says
+ * prevents the birth (fire, or blast) and the Referee judges it - the killing
+ * blow's damage type is not checked.
+ */
+export async function offerDeathBirth(actor)
+{
+  const rule = actor?.items?.find?.(i => creatureFlagsOf(i).deathSpawn) ?? null;
+  const spec = creatureFlagsOf(rule).deathSpawn;
+  if(!spec) return null;
+  const { actorRef, nameOf } = await import("../time/effect-board.js");
+  const who = nameOf(actor);
+  const many = `${spec.dice.replace(/^1d/, "d")} ${spec.creature}s`;
+  return ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id),
+    content: `<b>${rule.name}</b>: ${who} dies - it births ${many}.`
+      + (spec.note ? ` <i>${spec.note}</i>` : "")
+      + `<button type="button" class="vaarn-death-birth" data-actor-id="${actorRef(actor)}" data-item-id="${rule.id}">`
+      + `Birth ${many} beside ${who}</button>`
+  });
+}
+
+/** The births a death card offers: roll the count, place them beside the dead creature. Returns { roll, spawned, spec, rule } or null. */
+export async function performDeathBirth(actor, itemId)
+{
+  const rule = actor?.items?.get?.(itemId) ?? actor?.items?.find?.(i => creatureFlagsOf(i).deathSpawn) ?? null;
+  const spec = creatureFlagsOf(rule).deathSpawn;
+  if(!spec) return null;
+  const roll = new Roll(spec.dice);
+  await evaluateRoll(roll);
+  const spawned = await spawnBeside(actor, spec.creature, roll.total, { loyal: false });
+  return { roll, spawned, spec, rule };
+}
+
+/**
  * Make the split: a copy OF THE DAMAGED ACTOR, not of the pack original, so a
  * Glittersludge's inherited immunities pass to its descendants as the book
  * says. The Fractalisk's copy has the parent's lowered HP; the Glittersludge's
@@ -305,7 +346,7 @@ export async function performSplit(actor, causes, hpAfter)
   if(token)
   {
     const grid = token.parent?.grid?.size ?? 100;
-    const tokenData = (await created.getTokenDocument({ x: token.x + grid, y: token.y })).toObject();
+    const tokenData = (await created.getTokenDocument({ x: token.x + grid, y: token.y, ...tokenPlaceAt(token) })).toObject();
     tokenData.actorLink = true;
     await token.parent.createEmbeddedDocuments("Token", [tokenData]);
   }
@@ -347,7 +388,7 @@ export async function cloneSelfBeside(actor, count, { hp = null, dropItemId = nu
     if(token)
     {
       const angle = (2 * Math.PI * i) / Math.max(n, 1);
-      const tokenData = (await created.getTokenDocument({ x: Math.round(token.x + Math.cos(angle) * grid), y: Math.round(token.y + Math.sin(angle) * grid) })).toObject();
+      const tokenData = (await created.getTokenDocument({ x: Math.round(token.x + Math.cos(angle) * grid), y: Math.round(token.y + Math.sin(angle) * grid), ...tokenPlaceAt(token) })).toObject();
       tokenData.actorLink = true;
       await token.parent.createEmbeddedDocuments("Token", [tokenData]);
     }

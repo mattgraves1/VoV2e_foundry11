@@ -44,6 +44,7 @@ import { postExposure, cureAndReport, applyOnsetAndReport, startTreatment } from
 import { elapsedSeconds, stageReached, formatElapsed, rollObjectTable } from "../actor/affliction.js";
 import { afflictionOverTimeOf } from "../item/affliction-effects.js";
 import { inDarkness, setDarkness, DARKNESS_NAME } from "./darkness.js";
+import { addTokenTool } from "../compat.js";
 
 /**
  * The advance controls, mirroring the Exploration Clock's own set.
@@ -89,7 +90,7 @@ export class VaarnEffectBoard extends Application
   /** @override */
   static get defaultOptions()
   {
-    return mergeObject(super.defaultOptions,
+    return foundry.utils.mergeObject(super.defaultOptions,
     {
       id: "vaarn-effect-board",
       classes: ["knave", "vaarn-effect-board"],
@@ -993,15 +994,16 @@ export function registerBoardControls()
 {
   Hooks.on("getSceneControlButtons", controls =>
   {
-    const tokens = controls.find(c => c.name === "token");
-    if (!tokens) return;
-    tokens.tools.push({
+    // The controls changed shape in v13: compat.js addTokenTool.
+    addTokenTool(controls, {
       name: "vaarn-effect-board",
       title: "Active Effects",
       icon: "fas fa-list-check",
-      button: true,
-      visible: true,
-      onClick: () => new VaarnEffectBoard().render(true)
-    });
+      visible: true
+    }, () =>
+    // The open window if there is one: a second instance under the same id
+    // takes over the open window's element, and the first, closed by its
+    // header X, left the second's hooks to reopen it on the next change.
+      (Object.values(ui.windows).find(w => w instanceof VaarnEffectBoard) ?? new VaarnEffectBoard()).render(true));
   });
 }

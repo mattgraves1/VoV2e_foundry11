@@ -2,8 +2,8 @@
 
 A game system for playing **Vaults of Vaarn** (second edition) in Foundry VTT.
 
-- **Foundry VTT compatibility:** v11 (verified on 11.315)
-- **Version:** 0.5.0
+- **Foundry VTT compatibility:** v11 to v14 (verified on 14.371)
+- **Version:** 0.6.0
 - **Translation support:** none
 
 It started as a fork of the unofficial Knave system for Foundry, and still
@@ -48,9 +48,16 @@ migrating.
 
 ## Getting started
 
+- **The guides:** a welcome window opens when a Game Master loads the
+  world, with a button for each guide: the Player's Guide, the Referee's
+  Guide, Ancestries and the Region Map Legend. Anyone can open it again
+  from the Settings sidebar, under **Vaults of Vaarn**.
 - **Make a character:** click **Create Character (Vaarn)** at the top of the
   Actors sidebar. The wizard rolls ancestry, abilities, gear and the rest,
   and builds the Actor for you.
+- **A sheet in its own window (Foundry v14):** an actor sheet's **Detach
+  Window** button opens it in a browser window of its own, to put on a
+  second screen. **Re-attach Window** brings it back.
 - **Creatures:** drag creatures from the **Bestiary** compendium onto the
   map. Pets, steeds and vehicles have their own compendiums.
 - **Tables and generators:** the **Vaarn RollTables** compendium holds the
@@ -58,7 +65,8 @@ migrating.
   (weapons, mutations, NPCs, settlements, treasure, lair rooms and more).
   The macros are for the Referee; players do not see them.
 - **Settings:** under **Configure Settings**, pick a colour palette and
-  heading font for the sheets, and set up factions and gambits.
+  heading font for the sheets, and set up factions and gambits. A GM can
+  tick **Guides Use the Sheet Theme** to give the guides the same look.
 
 ## Editing the compendiums
 

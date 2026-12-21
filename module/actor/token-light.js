@@ -233,13 +233,24 @@ function noLight()
   return { dim: 0, bright: 0, color: null, alpha: 0.5 };
 }
 
+/**
+ * A light's colour as "#rrggbb", or null. On Foundry 12 and later a token's
+ * light.color is a Color object, which a flag cannot hold: Foundry copies it into an
+ * empty {} before saving, and the lantern came back with no colour (found on 14.371,
+ * Group 677). Its string form is the hex colour; on Foundry 11 it is already a string.
+ */
+function colorOf(c)
+{
+  return c ? String(c) : null;
+}
+
 /** The subset of a token's light worth stashing and putting back. */
 function stashable(light)
 {
   return {
     dim: light?.dim ?? 0,
     bright: light?.bright ?? 0,
-    color: light?.color ?? null,
+    color: colorOf(light?.color),
     alpha: light?.alpha ?? 0.5,
   };
 }
@@ -248,7 +259,7 @@ function sameLight(a, b)
 {
   return Number(a?.dim ?? 0) === Number(b?.dim ?? 0)
       && Number(a?.bright ?? 0) === Number(b?.bright ?? 0)
-      && (a?.color ?? null) === (b?.color ?? null);
+      && colorOf(a?.color) === colorOf(b?.color);
 }
 
 /**

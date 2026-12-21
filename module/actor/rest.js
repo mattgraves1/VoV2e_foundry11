@@ -131,6 +131,7 @@ import { entriesOf } from "../time/effect-board.js";
 import { elixirSentencesByName } from "../item/consumable-effects.js";
 import { startLapse, stopLapse } from "../time/lapse.js";
 import { bodyDiets, rationFreeRuleOf, bodyPassives } from "../effects/body.js";
+import { evaluateRoll } from "../compat.js";
 
 export const FOOD_RATION  = "Food Ration";
 export const WATER_RATION = "Water Ration";
@@ -507,7 +508,7 @@ export async function restoreAbilityPoints(actor)
  */
 export async function healWound(actor, index)
 {
-  const wounds = duplicate(actor.system.wounds);
+  const wounds = foundry.utils.duplicate(actor.system.wounds);
   const wound  = wounds[index];
   if(!wound) return null;
 
@@ -674,7 +675,7 @@ export async function shortRest(actor, { ration = null, rotting = false } = {})
   // the flavor says what was done to it.
   const con = actor.system.abilities.con.effective;
   const roll = new Roll(`1d8 + ${con}`);
-  await roll.evaluate({ async: true });
+  await evaluateRoll(roll);
   await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
     flavor: `<b>Short Rest</b> — d8 + CON${rotting ? ", doubled by <b>Detritivore</b>" : ""}`
@@ -757,7 +758,7 @@ export async function longRest(actor, { onWatch = false, picks = null } = {})
     // simply did not sleep.
     const con = actor.system.abilities.con.effective;
     const roll = new Roll(`1d8 + ${con}`);
-    await roll.evaluate({ async: true });
+    await evaluateRoll(roll);
     await roll.toMessage({
       speaker: ChatMessage.getSpeaker({ actor }),
       flavor: "<b>Long Rest</b> — on watch, so d8 + CON rather than a full night"

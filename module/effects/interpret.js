@@ -448,8 +448,10 @@ export function optionsOf(s)
   const branches = n.choice ? n.choice.map(b => normalise({ when: n.when?.trigger ?? "use", ...b[0] })) : [n];
   return branches.map(b => ({
     verb: b.do?.verb,
-    // Ability damage on a use rolls its dice at the use, as damage does (Widening chunk 3a).
-    expr: b.do?.verb === "damage" ? b.do.dice : b.do?.verb === "heal" ? b.do.amount : b.do?.verb === "ability-damage" ? b.do.dice
+    // Ability damage on a use rolls its dice at the use, as damage does (Widening chunk 3a) -
+    // UNLESS a save resists it: then the failed save rolls the dice, and a roll here
+    // would be posted and never used (the Bluescreen Dagger, RULED 2026-12-20, Matt).
+    expr: b.do?.verb === "damage" ? b.do.dice : b.do?.verb === "heal" ? b.do.amount : b.do?.verb === "ability-damage" ? ((s.resist ?? n.resist) ? null : b.do.dice)
         : b.do?.verb === "temp-hp" ? b.do.amount : null,
     // The verb's own words (ability, command, to, how, what), for the reader that acts on it.
     params: b.do ?? null,

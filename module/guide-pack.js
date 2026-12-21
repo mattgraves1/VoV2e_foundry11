@@ -21,6 +21,7 @@
 
 import { withUnlocked } from "./pack-build.js";
 import { stableId } from "./stable-id.js";
+import { filePicker, asJQuery } from "./compat.js";
 
 const GUIDES = [
   { pack: "vaarn.guide-players", dir: "systems/vaarn/guide/players", name: "Player's Guide" },
@@ -38,7 +39,7 @@ export async function readGuidePages(dir)
 {
   let listing;
   // A directory with no chapters yet is not an error - it has nothing to sync.
-  try { listing = await FilePicker.browse("data", dir); }
+  try { listing = await filePicker().browse("data", dir); }
   catch(err) { return []; }
   const paths = (listing?.files ?? []).map(f => decodeURIComponent(String(f))).filter(f => f.endsWith(".html"));
   const out = [];
@@ -46,7 +47,8 @@ export async function readGuidePages(dir)
   {
     const file = path.split("/").pop();
     // Cachebust, or the browser can serve last load's copy (see readShippedMacros).
-    const res = await fetch(`/${path}?cb=${Date.now()}`);
+    // getRoute: under a routePrefix the data folder is served at /<prefix>/.
+    const res = await fetch(`${foundry.utils.getRoute(path)}?cb=${Date.now()}`);
     if(!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
     let content = (await res.text()).replace(/\r\n?/g, "\n").trim();
     const header = content.match(/^<!--\s*Vaarn:\s*(.+?)\s*-->\s*/);
@@ -58,6 +60,14 @@ export async function readGuidePages(dir)
   out.sort((a, b) => a.file.localeCompare(b.file));
   return out.map((p, i) => ({ ...p, sort: (i + 1) * 100000 }));
 }
+
+/**
+ * A page's HTML as compared with its file. Foundry cleans HTML on save, and
+ * from v14 the server writes a void element without its slash ("<br />" is
+ * stored as "<br>"), so a raw comparison found every such page changed and
+ * rewrote it on every load.
+ */
+const guideText = s => String(s ?? "").replace(/\r\n?/g, "\n").replace(/\s*\/>/g, ">").trim();
 
 function pageData(p, pack)
 {
@@ -105,8 +115,7 @@ async function syncGuide(guide)
       const have = byFile.get(p.file);
       if(!have) { toCreate.push(pageData(p, pack.collection)); continue; }
       byFile.delete(p.file);
-      const same = have.name === p.name && have.sort === p.sort
-        && String(have.text?.content ?? "").replace(/\r\n?/g, "\n").trim() === p.content;
+      const same = have.name === p.name && have.sort === p.sort && guideText(have.text?.content) === guideText(p.content);
       if(!same) toUpdate.push({ _id: have.id, name: p.name, sort: p.sort, "text.content": p.content });
     }
     for(const orphan of byFile.values()) toDelete.push(orphan.id);
@@ -159,14 +168,53 @@ export function registerGuidePacks()
   // "chapter N" references run 1-18 across both guides, by file prefix. A
   // guide page shows its file's number instead - imported copies too, since
   // the source flag travels with the page. Other journals are untouched.
-  Hooks.on("renderJournalSheet", (app, html) =>
+  // Up to v12 the sheet is JournalSheet, its list .pages-list and the number
+  // .page-number ("3."); from v13 it is JournalEntrySheet (ApplicationV2), the
+  // list nav.toc and the number .page-index ("3").
+  const chapterNumbers = (app, html) =>
   {
-    html.find(".pages-list li[data-page-id]").each((i, li) =>
+    asJQuery(html).find(".pages-list li[data-page-id], nav.toc li[data-page-id]").each((i, li) =>
     {
       const file = app.document?.pages?.get(li.dataset.pageId)?.getFlag("vaarn", "sourceFile");
       const n = /^(\d+)-/.exec(file ?? "")?.[1];
       const span = li.querySelector(".page-number");
       if(n && span) span.textContent = `${Number(n)}.`;
+      const index = li.querySelector(".page-index");
+      if(n && index) index.textContent = `${Number(n)}`;
     });
-  });
+  };
+
+  const onRender = (app, html) => { themeGuide(app); chapterNumbers(app, html); };
+  Hooks.on("renderJournalSheet", onRender);
+  Hooks.on("renderJournalEntrySheet", onRender);
+}
+
+/**
+ * GUIDE COLOURS. While a GM has ticked "Guides Use the Sheet Theme" (the world
+ * setting vaarn.guideTheme, ui/theme.js), a guide journal - the system's own
+ * pack or a copy imported from it, which keeps the source flag - takes the
+ * Sheet Theme as the sheets do: `knave` brings in css/vaarn-theme.css's window
+ * rules and `vaarn-guide` its journal rules, written for both journal layouts
+ * (see chapterNumbers above). Each person's own Sheet Theme still picks the
+ * palette, and with Knave (original) there is no theme class on <body>, so the
+ * guide looks as it always has. Other journals are never touched, and nor is
+ * any other window about a guide, such as its Ownership window: only its sheet.
+ */
+function themeGuide(app)
+{
+  const doc = app.document;
+  if(doc?.documentName !== "JournalEntry" || !doc.getFlag("vaarn", "sourceDir")) return;
+  if(doc.sheet !== app) return;
+  const el = asJQuery(app.element)[0];                   // AppV1: jQuery; ApplicationV2: HTMLElement
+  if(!el) return;
+  const on = !!game.settings.get("vaarn", "guideTheme");
+  el.classList.toggle("knave", on);
+  el.classList.toggle("vaarn-guide", on);
+}
+
+/** Bring every open guide journal into line with the setting; its onChange. */
+export function refreshGuideThemes()
+{
+  const apps = [...Object.values(ui.windows ?? {}), ...(foundry.applications?.instances?.values() ?? [])];
+  for(const app of apps) if(app.rendered) themeGuide(app);
 }

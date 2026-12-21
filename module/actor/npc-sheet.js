@@ -17,7 +17,7 @@ export class KnaveNpcSheet extends KnaveActorSheet
   /** @override */
   static get defaultOptions()
   {
-    return mergeObject(super.defaultOptions,
+    return foundry.utils.mergeObject(super.defaultOptions,
     {
       classes: ["knave", "sheet", "actor", "npc"],
       template: "systems/vaarn/templates/actor/npc-sheet.html",
@@ -33,9 +33,9 @@ export class KnaveNpcSheet extends KnaveActorSheet
    * SENTENCE and the template has no business assembling one — the same string
    * is what the chat message says when the control is somehow reached anyway.
    */
-  getData()
+  async getData()
   {
-    const data = super.getData();
+    const data = await super.getData();
     data.butchery = {
       refusal: butcheryRefusal(this.actor),
       yield: rationYield(this.actor)

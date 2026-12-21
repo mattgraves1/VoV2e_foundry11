@@ -5,6 +5,42 @@ by feature. Changes not yet released are listed under Unreleased.
 
 ## Unreleased
 
+## 0.6.0
+
+### Added
+- Two new tracks by Raudhetta in the Vaarn Music compendium: Faa Dance and Speaking Newbeast. The playlist now has five tracks.
+- The Foetal Predator, born from a dying Walking Womb, has its own Bestiary entry (Level 1, AV 13, Bite d6).
+- A Walking Womb or Brood Mother killed by an attack whispers the GM a card: what it births on death (d6 Foetal Predators, 2d6 Broodlings), what the book says prevents it, and a button that places them beside it.
+- For module authors: `game.system.api.packsReady` resolves when a load's compendium sync has finished, and `game.system.api.withUnlocked(pack, fn)` runs a write to a system compendium through the system's own unlock queue.
+- A welcome window opens each time a Game Master loads the world. It has a button for each guide - the Player's Guide, the Referee's Guide, Ancestries and the Region Map Legend - and the first steps; untick its box to stop it opening by itself. Players are not shown it unasked. The Settings sidebar has a Vaults of Vaarn section, under the game details, with Welcome and Guides and a button for each guide that user can read. A player sees only the guides open to players. Contributed by domfortunato.
+
+### Changed
+- Runs on Foundry v12, v13 and v14 as well as v11, and is verified on 14.371. Contributed by domfortunato.
+- A Game Master can give the guide journals - the Player's Guide, the Referee's Guide, Ancestries and the Region Map Legend, and copies imported from them - the sheets' look: tick Guides Use the Sheet Theme in Configure Settings. Each person then sees the guides in the palette and heading font they chose in Sheet Theme. It is off until a GM turns it on, and Knave (original) leaves the guides as they were. Contributed by domfortunato.
+- On Foundry v14, character, NPC, container and vehicle sheets have Detach Window, which opens the sheet in a browser window of its own (to put on a second screen), and Re-attach Window, which brings it back. A dialog the sheet opens appears in that window too. Closing the window closes the sheet. Foundry v11 to v13 have no such window, and nothing changes there. Contributed by domfortunato.
+- A region place nested inside another no longer offers a place of a type already above it. A Vault whose Ruin is a Grave that is "Entrance to Vault" says "Stopped: a Vault is already here." instead of offering a second vault, and a Grave inside a Ruin that is "Near Ruin" stops the same way.
+- A Science-Mystic who wants an armed escort to a distant vault no longer makes a new vault. Pick the distant vault... lists the region's other vaults, furthest first by travel days, and links the one you pick, with its eye to reveal it to players. A region with no other vault says so.
+
+### Fixed
+- Generate Poison (Vaarn Macros) opens its window again; it stopped with an error before showing it.
+- The Brood Mother's per-round birth roll is whispered to the GM when its card is, instead of posting for everyone.
+- A creature attack with a save (the Babble Bird's Spurs: EGO Save vs Babbling) posts the save card for each target it hits. A failed roll puts the effect on. Before, the hit posted an Apply card and the save had to be posted separately.
+- Using the Bluescreen Dagger no longer posts an EGO damage roll that is never used. Only a failed EGO save rolls the d20 EGO damage.
+- A Referee-only table (Vault Hazards and the rest) drawn from the Vaarn RollTables compendium is whispered to the GM, as it is when drawn from the world's own table. Before, its card posted for everyone.
+- Twelve fixes contributed by domfortunato:
+  - An NPC's AV no longer climbs each time its sheet is edited or closed while a bonus is on it. A pet's AV advancement and the Gravity Tyrant's Accretion no longer write a temporary bonus into the base AV. A pet's AV maximum of 20 counts its base AV.
+  - A spell sheet keeps Used set to True when it is edited or closed.
+  - Items can be dragged out of character, NPC and vehicle sheets: onto another actor you own, onto the Dropped Items, or onto the hotbar.
+  - A player's change that the GM relay could not apply (no GM connected, or no answer) warns and stops cleanly instead of failing half way.
+  - A player's blow that wounds another player's character applies the wound and the HP loss. Before, it was refused.
+  - Only the exposed character's player or the Referee can roll an exposure card's save.
+  - Moving an item between two tokens of the same creature works, and an item dropped on an unlinked token lands on that token, not on the actor in the sidebar.
+  - Flame damage that ends Regeneration Serum and sets a target Burning keeps both changes on the Active Effects board.
+  - With two tokens of one Gravity Tyrant on the map, killing one ends only the Weight of Worlds that one applied.
+  - Clicking the Exploration Clock, Active Effects, Factions, Weather or Create Character (Vaarn) button again brings the open window forward. Before, it opened a second copy, and Create Character started the character over.
+  - Generate Region and Generate Settlement open with the map fitted to the window.
+  - The system works when Foundry is served under a route prefix (such as https://host/foundry/).
+
 ## 0.5.0
 
 ### Added

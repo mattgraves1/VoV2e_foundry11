@@ -18,11 +18,13 @@ import { applyBakedItemEffects, checkImplantSlotConflict, supersedeUnarmedReplac
 import { onItemChange, onActorChange, onTokenCreate } from "./actor/token-light.js";
 import { registerPackBuild } from "./pack-build.js";
 import { registerGuidePacks } from "./guide-pack.js";
+import { registerWelcome, VaarnWelcomeApp, openWelcome, welcomeDue } from "./welcome.js";
 import { registerGmRelay } from "./combat/gm-relay.js";
 import { registerTokenPlacement } from "./actor/token-placement.js";
 import { registerSynthMindButtons } from "./combat/metal-cards.js";
 import { registerZeroMaxHpDeath } from "./actor/zero-max-hp.js";
 import { registerGraftedArm } from "./actor/grafted-arm.js";
+import { registerDetach } from "./detach.js";
 import { displayNameOf } from "./item/display-name.js";
 import { antidoteDieOf } from "./item/antidote.js";
 import { isUnidentified, hiddenFrom, STAND_IN_NAME, STAND_IN_IMG, onPreCreateChatMessage } from "./item/identification.js";
@@ -66,7 +68,7 @@ import { registerTimeHooks, TIME_HOOK } from "./time/vaarn-time.js";
 import { VaarnExplorationClock, registerClockSettings, registerClockControls } from "./time/exploration-clock.js";
 import { VaarnWeatherApp, registerWeatherSettings, registerWeatherControls, setOverride as setWeatherOverride } from "./time/weather.js";
 import { WINDSONG_BUTTON } from "./actor/granted-ability.js";
-import { spawnBeside, performSplit, spawnInPlace } from "./actor/bestiary-spawn.js";
+import { spawnBeside, performSplit, spawnInPlace, performDeathBirth } from "./actor/bestiary-spawn.js";
 import { registerDayStartCardButtons } from "./time/day-start.js";
 import { VaarnEffectBoard, registerBoardControls } from "./time/effect-board-app.js";
 import { dealDamage, kill } from "./effects/deal.js";
@@ -126,6 +128,7 @@ import { elixirDrinkOf } from "./item/consumable-effects.js";
 import { metalDefault, METAL_ARMOUR_IMPLANTS, METAL_ARMOUR_NOTE } from "./item/metal.js";
 // Creature attack flags from their sentences (Effect Engine: Creatures chunk 2a).
 import { creatureAttackOf, creatureFlagsOf, roundWordingOf } from "./item/creature-effects.js";
+import { asJQuery, evaluateRoll, onRenderChatMessage, ActorSheetV1, ItemSheetV1, actorsCollection, itemsCollection, loadTemplates, rollVisibility } from "./compat.js";
 
 // A mutation's use control is its use sentence since Mutations and Ancestry
 // Rules chunk 4 (2026-10-06) - effects/item-readers.js hasBodyUse; the
@@ -449,9 +452,12 @@ Hooks.on('createItem', (item, options, userId) =>
 // character can be one (Matt, 2026-09-28, fresh-world walk-through).
 Hooks.on('renderUserConfig', (app, html) =>
 {
-  html.find("[data-actor-id]").each((i, el) =>
+  // Up to v12 each actor is a [data-actor-id] row; from v13 the window is an
+  // ApplicationV2 with a <select name="character"> of options.
+  asJQuery(html).find("[data-actor-id], select[name='character'] option").each((i, el) =>
   {
-    if(game.actors.get(el.dataset.actorId)?.type !== "character") el.remove();
+    const id = el.dataset.actorId ?? el.value;
+    if(id && game.actors.get(id)?.type !== "character") el.remove();
   });
 });
 
@@ -459,14 +465,14 @@ Hooks.on('renderUserConfig', (app, html) =>
 // applying the result is the GM's call, which is the whole premise of the row.
 // The roll inherits the visibility of the card it came from, per Matt's ruling,
 // so a GM-whispered reminder cannot leak its damage roll into public chat.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-round-roll').click(async ev =>
   {
     const btn = ev.currentTarget;
     const actor = actorFromRef(btn.dataset.actorId);
     const roll = new Roll(btn.dataset.formula);
-    await roll.evaluate({async: true});
+    await evaluateRoll(roll);
     // VISIBILITY MUST BE SET AS A ROLL MODE, NOT AS `whisper`. Roll#toMessage
     // ends by calling ChatMessage.applyRollMode, which OVERWRITES whisper from
     // the roll mode in force — so passing the source card's whisper array here
@@ -478,7 +484,7 @@ Hooks.on('renderChatMessage', (message, html) =>
       speaker: ChatMessage.getSpeaker({ actor }),
       flavor: `<b>${btn.dataset.label}</b> — per-round effect`
     }, {
-      rollMode: gmOnly ? CONST.DICE_ROLL_MODES.PRIVATE : CONST.DICE_ROLL_MODES.PUBLIC
+      ...rollVisibility(gmOnly)
     });
   });
 
@@ -502,7 +508,7 @@ Hooks.on('renderChatMessage', (message, html) =>
     const key = btn.dataset.ability;
     const label = String(key).toUpperCase();
     const roll = new Roll(btn.dataset.formula);
-    await roll.evaluate({async: true});
+    await evaluateRoll(roll);
     // A FADING loss - the Occulith's gaze (2026-09-25) - goes on its
     // recurrence entry with the round's AV gain, never on woundDamage, so
     // rest cannot heal what the book says only fades.
@@ -525,7 +531,7 @@ Hooks.on('renderChatMessage', (message, html) =>
       speaker: ChatMessage.getSpeaker({ actor }),
       flavor
     }, {
-      rollMode: message.whisper?.length ? CONST.DICE_ROLL_MODES.PRIVATE : CONST.DICE_ROLL_MODES.PUBLIC
+      ...rollVisibility(!!message.whisper?.length)
     });
   });
 
@@ -595,10 +601,10 @@ Hooks.on('renderChatMessage', (message, html) =>
     if(!spec) return ui.notifications.warn(`${label} is no longer on ${actor.name}.`);
 
     await message.setFlag("vaarn", "moraleFailApplied", true);
-    const roll = await new Roll(spec.dice).evaluate();
+    const roll = await evaluateRoll(new Roll(spec.dice));
     await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor }), flavor: `<b>${label}</b> — ${moraleFailLabel(spec, actor.name)}` },
-      { rollMode: CONST.DICE_ROLL_MODES.PRIVATE });
-    const min = (await new Roll(spec.dice).evaluate({ minimize: true })).total;
+      rollVisibility(true));
+    const min = (await evaluateRoll(new Roll(spec.dice), { minimize: true })).total;
     const others = Array.from(game.user.targets ?? []).map(t => t.actor).filter(a => a && a.uuid !== actor.uuid);
     // Morale rolled from a Bestiary sheet (2026-10-10): the creature is the
     // locked pack copy, which takes no damage; the targets still do.
@@ -648,7 +654,7 @@ Hooks.on('renderChatMessage', (message, html) =>
     const r = await rollCardSave(actor, { ability: esc.ability, advSources: escapeAdv,
       label: `${entry.name} — ${label} save to ${esc.by}${opp ? ` (opposed: 10 + ${holder.name}'s ${label} ${opp.opposedBonus})` : ""}`,
       ...(opp ? { target: opp.target } : {}),
-      rollMode: message.whisper?.length ? CONST.DICE_ROLL_MODES.PRIVATE : CONST.DICE_ROLL_MODES.PUBLIC });
+      ...rollVisibility(!!message.whisper?.length) });
     if(r.verdict.passed) await removeEntry(actor, entry.id);
     await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }),
       content: r.verdict.passed ? `<b>${actor.name}</b> manages to ${esc.by} - <b>${entry.name}</b> is over.`
@@ -731,9 +737,9 @@ Hooks.on('renderChatMessage', (message, html) =>
 
     // "@lvl" is the Fleshwarp's Level, read now from the holder.
     const { data } = actorValueRollData(formula, actor, [], label);
-    const roll = await new Roll(formula, data).evaluate();
+    const roll = await evaluateRoll(new Roll(formula, data));
     await roll.toMessage({ speaker, flavor: `<b>${label}</b> — ${hpTickLabel(spec, actor.name)}` },
-      { rollMode: whisper.length ? CONST.DICE_ROLL_MODES.PRIVATE : CONST.DICE_ROLL_MODES.PUBLIC });
+      { ...rollVisibility(!!whisper.length) });
 
     if(spec.heal)
     {
@@ -747,7 +753,7 @@ Hooks.on('renderChatMessage', (message, html) =>
       return;
     }
 
-    const min = (await new Roll(formula, data).evaluate({ minimize: true })).total;
+    const min = (await evaluateRoll(new Roll(formula, data), { minimize: true })).total;
     // The rule's Item only when the rule DECLARES a type. An untyped tick
     // passes none, so _doDamage skips the type table: resolved as an Item with
     // no type, sunlight would read as kinetic, and the Chromavore would be
@@ -843,7 +849,7 @@ async function updateRecurrenceIndex(actor, entryId, field, index)
 // button rather than an automatic effect. (Written before the socket relay,
 // combat/gm-relay.js, existed; the card stays because restoring is the
 // Referee's call, not because a player's write could not land.)
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-drain-restore').click(async ev =>
   {
@@ -880,13 +886,13 @@ Hooks.on('renderChatMessage', (message, html) =>
 // 2026-09-18: the Ancient Grenades' "50% chance to not detonate"). Rolls d100
 // and says which way it went; the card from _createFailChanceCard carries the
 // percentage, so the next weapon with a different chance needs no new code.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-fail-chance').click(async ev =>
   {
     const btn = ev.currentTarget;
     const percent = Number(btn.dataset.percent);
-    const roll = await new Roll("1d100").evaluate({async: true});
+    const roll = await evaluateRoll(new Roll("1d100"));
     const failed = roll.total <= percent;
     await roll.toMessage({
       speaker: message.speaker,
@@ -898,7 +904,7 @@ Hooks.on('renderChatMessage', (message, html) =>
 // Character Split/Clone (2026-09-18): the Bifurcating Brew's expiry card.
 // Guarded on the state like the drain button above - removeHalf finds no
 // Actor on a second click and says so.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-remove-half').click(async ev =>
   {
@@ -916,7 +922,7 @@ Hooks.on('renderChatMessage', (message, html) =>
 // GUARDED ON THE ACTOR, NOT THE MESSAGE: the expiry card is written by
 // whoever advanced the clock, so a player cannot flag it, but they can flag
 // their own character. One save per ended entry.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-end-grant').click(async ev =>
   {
@@ -944,7 +950,7 @@ Hooks.on('renderChatMessage', (message, html) =>
 // button, and never automatic: "Fire or blast attacks prevent this" is the
 // Referee's to remember, and the button is the reminder. Rolls the count,
 // clones the creature from the Bestiary beside the mother, links the card.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   // A SPLIT the Referee accepts - the Fractalisk, the Glittersludge (Actor
   // Spawning wiring, 2026-09-25). One split per card: the button is spent.
@@ -963,6 +969,28 @@ Hooks.on('renderChatMessage', (message, html) =>
         + `${remainingActorFlagsOf(made).immuneTo?.length ? `, immune to ${remainingActorFlagsOf(made).immuneTo.join(", ")}` : ""}).` });
   });
 
+  // Birth on Death (RULED 2026-10-17, Matt): the births a death card offers.
+  // One birth per card: the button is spent.
+  html.find('.vaarn-death-birth').click(async ev =>
+  {
+    if(!game.user.isGM) return ui.notifications.warn("Only the Referee births the brood.");
+    const btn = ev.currentTarget;
+    if(message.getFlag("vaarn", "deathBirthDone")) return ui.notifications.warn("Those births have already been made.");
+    const actor = actorFromRef(btn.dataset.actorId);
+    if(!actor) return ui.notifications.warn("That creature no longer exists.");
+    await message.setFlag("vaarn", "deathBirthDone", true);
+    const made = await performDeathBirth(actor, btn.dataset.itemId);
+    if(!made) return ui.notifications.warn(`${actor.name} has no birth on death.`);
+    const { roll, spawned, spec, rule } = made;
+    if(!spawned) return ui.notifications.warn(`"${spec.creature}" is not in the Bestiary compendium.`);
+    const whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
+    // gmroll, not a whisper list: toMessage's default roll mode overwrites `whisper` (Group 673).
+    await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor }), flavor: `<b>${rule.name}</b> - ${spec.creature}s birthed` }, { rollMode: "gmroll" });
+    await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), whisper,
+      content: `<b>${rule.name}</b>: ${actor.name} births <b>${roll.total}</b> ${spec.creature}${roll.total === 1 ? "" : "s"}` +
+        (spawned.length ? ` - ${spawned.map(a => `@UUID[${a.uuid}]{${a.name}}`).join(", ")}` : "") + `.` });
+  });
+
   html.find('.vaarn-round-spawn').click(async ev =>
   {
     if(!game.user.isGM) return ui.notifications.warn("Only the Referee births the brood.");
@@ -977,11 +1005,16 @@ Hooks.on('renderChatMessage', (message, html) =>
     const spec = entry?.spawn;
     if(!spec) return ui.notifications.warn(`${label} is no longer on ${actor.name}'s board.`);
     const roll = new Roll(spec.dice);
-    await roll.evaluate({ async: true });
+    await evaluateRoll(roll);
     const spawned = await spawnBeside(actor, spec.creature, roll.total, { loyal: false });
     if(!spawned) return ui.notifications.warn(`"${spec.creature}" is not in the Bestiary compendium.`);
     const whisper = message.whisper?.length ? ChatMessage.getWhisperRecipients("GM").map(u => u.id) : [];
-    await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor }), flavor: `<b>${label}</b> — ${spec.creature}s birthed`, whisper });
+    // Who sees the count goes by rollVisibility, as the sibling cards do: a whisper in a roll
+    // card's message data is overwritten by the roll's visibility, the client's own setting
+    // when none is given (14.371 Roll#toMessage), so a GM-only round card leaked its count
+    // (Group 673, first fixed here 2026-10-17 with a rollMode).
+    await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor }), flavor: `<b>${label}</b> — ${spec.creature}s birthed` },
+      rollVisibility(!!message.whisper?.length));
     await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), whisper,
       content: `<b>${label}</b>: ${actor.name} births <b>${roll.total}</b> ${spec.creature}${roll.total === 1 ? "" : "s"}` +
         (spawned.length ? ` — ${spawned.map(a => `@UUID[${a.uuid}]{${a.name}}`).join(", ")}` : "") + `.` });
@@ -995,7 +1028,7 @@ Hooks.on('renderChatMessage', (message, html) =>
 // applied by the one person allowed to. setOverride refuses a non-GM on its
 // own; the warning here just says so instead of doing nothing. Top-level
 // registration, per the .vaarn-watchdog-kill note below.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find(`.${WINDSONG_BUTTON}`).click(async ev =>
   {
@@ -1031,7 +1064,7 @@ Hooks.on('renderChatMessage', (message, html) =>
 // chat render and one click fired 133 handlers. Nothing errored - the guard
 // below turned all 133 into warnings, which is the only reason it was
 // visible at all. Count the closing braces when adding a hook beside another.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-watchdog-kill').click(async ev =>
   {
@@ -1056,7 +1089,7 @@ Hooks.on('renderChatMessage', (message, html) =>
 // protectee's place, and the kill is the attacker's - and one that lets the
 // blow land, re-run from the attack as it arrived. GM-only; a card resolves
 // once. Top-level, per the registration note above.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   const held = message.flags?.vaarn?.[HELD_BLOW_FLAG];
   if(!held) return;
@@ -1108,7 +1141,7 @@ Hooks.on('renderChatMessage', (message, html) =>
   });
 });
 
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-recur-apply').click(async ev =>
   {
@@ -1190,13 +1223,13 @@ Hooks.on('renderChatMessage', (message, html) =>
     // periods charges in one act and reads as one number.
     const ticks = Math.max(1, Number(btn.dataset.ticks) || 1);
     const roll = new Roll(`${ticks}d${faces}`);
-    await roll.evaluate({async: true});
+    await evaluateRoll(roll);
     const gmOnly = !!message.whisper?.length;
     await roll.toMessage({
       speaker: ChatMessage.getSpeaker({ actor }),
       flavor: `<b>${entry.name}</b> — sustained HP cost${ticks > 1 ? ` (${ticks} periods)` : ""}`
     }, {
-      rollMode: gmOnly ? CONST.DICE_ROLL_MODES.PRIVATE : CONST.DICE_ROLL_MODES.PUBLIC
+      ...rollVisibility(gmOnly)
     });
 
     // INDEX BEFORE HP, unlike the affliction button above, and for the reason
@@ -1340,7 +1373,7 @@ Hooks.on('renderChatMessage', (message, html) =>
         target,
         advSources: mods.advSources,
         disSources: mods.disSources,
-        rollMode: gmOnly ? CONST.DICE_ROLL_MODES.PRIVATE : CONST.DICE_ROLL_MODES.PUBLIC,
+        ...rollVisibility(gmOnly),
       });
       if(!r.verdict.passed) failed++;
     }
@@ -1357,7 +1390,7 @@ Hooks.on('renderChatMessage', (message, html) =>
   });
 });
 
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   // Bound to the Host - the Usurper Arm, RULED 2026-09-24 (Matt). The miss
   // card is whispered; the button rolls the attacking weapon's damage and
@@ -1376,8 +1409,8 @@ Hooks.on('renderChatMessage', (message, html) =>
     const formula = statOf(item, "damage-dice");
     if(!formula) return ui.notifications.warn(`${item.name} has no damage roll.`);
     await message.setFlag("vaarn", "boundHostApplied", true);
-    const roll = await new Roll(formula).evaluate();
-    const min = (await new Roll(formula).evaluate({ minimize: true })).total;
+    const roll = await evaluateRoll(new Roll(formula));
+    const min = (await evaluateRoll(new Roll(formula), { minimize: true })).total;
     await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: attacker }),
       flavor: `<b>${item.name}</b> damage to <b>${host.name}</b> — Bound to the Host` });
     attacker.sheet._doDamage({ actor: host }, roll.total, item.type === "weaponMelee", item, 1,
@@ -1402,8 +1435,8 @@ Hooks.on('renderChatMessage', (message, html) =>
     await message?.setFlag("vaarn", "reflectApplied", true);
     btn.disabled = true;
     const roll = new Roll(btn.dataset.damageDice);
-    await roll.evaluate({async: true});
-    const min = (await new Roll(btn.dataset.damageDice).evaluate({ minimize: true })).total;
+    await evaluateRoll(roll);
+    const min = (await evaluateRoll(new Roll(btn.dataset.damageDice), { minimize: true })).total;
     roll.toMessage({
       speaker: ChatMessage.getSpeaker({ actor: attacker }),
       flavor: `Reflected <b>${btn.dataset.weaponName}</b> damage to <b>${attacker.name}</b>`
@@ -1423,13 +1456,16 @@ Hooks.on('renderChatMessage', (message, html) =>
 // class comment for the follow-up this leaves open.
 Hooks.on('renderActorDirectory', (app, html) =>
 {
+  html = asJQuery(html);        // an HTMLElement from v13
   // renderActorDirectory fires on every sidebar re-render (e.g. any time an
   // actor is created/deleted, not just on first open) — without this guard
   // the button would be appended again each time and pile up duplicates.
   if(html.find(".knave-open-chargen").length) return;
 
   const button = $(`<button type="button" class="knave-open-chargen"><i class="fas fa-user-plus"></i> Create Character (Vaarn)</button>`);
-  button.click(() => new KnaveCharacterCreator().render(true));
+  // The open creator if there is one: a new one started over, wiping the
+  // character half built (its own Start over asks first).
+  button.click(() => (Object.values(ui.windows).find(w => w instanceof KnaveCharacterCreator) ?? new KnaveCharacterCreator()).render(true));
   // jQuery's .find() always returns a (possibly empty) collection, never
   // null/undefined, so a plain "??" fallback would never actually trigger —
   // check .length explicitly to fall back if this Foundry version's
@@ -1598,8 +1634,16 @@ registerGraftedArm();
 // The Token class half is set in init, before the canvas draws.
 registerHiddenHP();
 
+// Detach Window for the actor sheets on Foundry v14; nothing on v11 to v13
+// (module/detach.js).
+registerDetach();
+
 registerPackBuild();
 registerGuidePacks();
+
+// The welcome window, which points at the guides, and the Vaults of Vaarn
+// section of the Settings sidebar (module/welcome.js).
+registerWelcome();
 
 // The world's one "ground" box — foundry-system-index.csv "Dropped Item
 // Container". Made once, on exactly one GM client, because Actor creation is
@@ -1620,7 +1664,10 @@ Hooks.once('init', async function() {
     KnaveCharacterCreator,
     VaarnExplorationClock,
     VaarnWeatherApp,
-    VaarnEffectBoard
+    VaarnEffectBoard,
+    VaarnWelcomeApp,
+    openWelcome,
+    welcomeDue
   };
 
   /**
@@ -1709,12 +1756,14 @@ Hooks.once('init', async function() {
   registerSynthMindButtons();
 
   // Register sheet application classes
-  Actors.unregisterSheet("core", ActorSheet);
+  // Namespaced from v13; the globals are deprecated aliases (compat.js).
+  const Actors = actorsCollection(), Items = itemsCollection();
+  Actors.unregisterSheet("core", ActorSheetV1);
   Actors.registerSheet("vaarn", KnaveActorSheet, { types: ["character"], makeDefault: true });
   Actors.registerSheet("vaarn", KnaveNpcSheet, { types: ["npc"], makeDefault: true });
   Actors.registerSheet("vaarn", VaarnContainerSheet, { types: ["container"], makeDefault: true });
   Actors.registerSheet("vaarn", VaarnVehicleSheet, { types: ["vehicle"], makeDefault: true });
-  Items.unregisterSheet("core", ItemSheet);
+  Items.unregisterSheet("core", ItemSheetV1);
   Items.registerSheet("vaarn", KnaveItemSheet, { makeDefault: true });
 
   // Handlebars partials. The Toxin Die row is the first block both actor
@@ -1730,6 +1779,17 @@ Hooks.once('init', async function() {
     "systems/vaarn/templates/item/parts/usage-die.html",
     "systems/vaarn/templates/item/parts/broken.html",
   ]);
+
+  // {{#select value}}<option ...>{{/select}} marks the option whose value
+  // matches as selected. Core registered this block helper up to v13 and
+  // dropped it in v14, where a template using it fails with "Missing helper:
+  // select" (the usage-die part, ranged weapon and spell sheets). Core's own
+  // implementation, registered only where core no longer provides it.
+  if(!Handlebars.helpers.select) Handlebars.registerHelper('select', function(selected, options) {
+    const escaped = RegExp.escape(Handlebars.escapeExpression(selected));
+    const rgx = new RegExp(` value=["']${escaped}["']`);
+    return options.fn(this).replace(rgx, "$& selected");
+  });
 
   // If you need to add Handlebars helpers, here are a few useful examples:
   Handlebars.registerHelper('concat', function() {
@@ -2423,7 +2483,7 @@ Hooks.once('init', async function() {
 // save card per TARGETED token - whoever the Referee judges the ejected
 // creature and debris reach - and each card deals the damage to a saver who
 // fails. GM-only, and once per round card, the Brood's guard.
-Hooks.on('renderChatMessage', (message, html) =>
+onRenderChatMessage((message, html) =>
 {
   html.find('.vaarn-round-save').click(async ev =>
   {

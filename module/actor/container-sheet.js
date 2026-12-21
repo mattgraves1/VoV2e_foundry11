@@ -2,6 +2,7 @@ import { sceneOfDropped } from "./dropped-container.js";
 import { isCache } from "./treasure-cache.js";
 import { handleItemDrop, openMoveDialog } from "./item-transfer.js";
 import { markUnidentified, appraise, openIdentifySave, trackItemUse } from "../item/identification.js";
+import { ActorSheetV1 } from "../compat.js";
 
 /**
  * The Dropped Items box's sheet — foundry-system-index.csv "Dropped Item
@@ -32,12 +33,12 @@ import { markUnidentified, appraise, openIdentifySave, trackItemUse } from "../i
  * longer exists". Take works the same on both; a cache is simply hidden
  * until the GM shares it with Configure Ownership.
  */
-export class VaarnContainerSheet extends ActorSheet
+export class VaarnContainerSheet extends ActorSheetV1
 {
   /** @override */
   static get defaultOptions()
   {
-    return mergeObject(super.defaultOptions,
+    return foundry.utils.mergeObject(super.defaultOptions,
     {
       classes: ["knave", "sheet", "actor", "container"],
       template: "systems/vaarn/templates/actor/container-sheet.html",

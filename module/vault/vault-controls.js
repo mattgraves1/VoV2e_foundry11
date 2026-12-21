@@ -22,6 +22,7 @@
 import { createRoomDocuments, lairLines, treasureLines, specialLines } from "./room-contents.js";
 import { vaultLevelFolderId, folderPathOf } from "./vault-folder.js";
 import { SPECIAL_FOLLOW_UPS } from "./special-rooms.js";
+import { onJournalPageView, evaluateRoll } from "../compat.js";
 
 // The "not yet rolled" line roomLines writes. Foundry may store the arrow as
 // the character itself rather than &rarr;.
@@ -88,7 +89,13 @@ export async function rollPending(page, what, { restoreView = true } = {})
     if(pageOpen) await page.sheet.close({ submit: false });
     await page.update({ "text.content": text, [`flags.vaarn.vaultRoom.${what}`]: "done" });
     if(restoreView && journalOpen) page.parent.sheet.render(true, { pageId: page.id });
-    else if(restoreView && pageOpen) page.sheet.render(true, { editable: false });
+    else if(restoreView && pageOpen)
+    {
+      // From v13 a page's own sheet (ApplicationV2) is always its edit sheet, and
+      // a page is only viewed inside its journal: put the edit sheet back as it was.
+      if("isView" in page.sheet) page.sheet.render(true);
+      else page.sheet.render(true, { editable: false });
+    }
     return what === "lair" ? `the lair in ${page.name}: ${room.lair.result}`
          : what === "treasure" ? `${page.name}: ${room.treasure.actor.name}`
          : `${SPECIAL_FOLLOW_UPS[f.specialName]?.label ?? f.specialName} in ${page.name}: ${room.special.actor.name}`;
@@ -179,9 +186,9 @@ function buttonsFor(page)
 
 export function registerVaultControls()
 {
-  Hooks.on("renderJournalPageSheet", (sheet, html) =>
+  // GM, view mode, v11-v14: compat.js onJournalPageView.
+  onJournalPageView((sheet, html) =>
   {
-    if(!game.user.isGM || sheet.isEditable) return;
     const content = html.filter(".journal-page-content").add(html.find(".journal-page-content"));
     const target = content.length ? content : html.last();
     const box = buttonsFor(sheet.document);
@@ -226,7 +233,7 @@ function encounterButtons(page, enc)
   box.find('button[data-encounter="roll"]').click(async ev =>
   {
     ev.preventDefault();
-    const roll = await new Roll(`1d${enc.entries.length}`).evaluate();
+    const roll = await evaluateRoll(new Roll(`1d${enc.entries.length}`));
     const e = enc.entries[roll.total - 1];
     const where = e.source === "lair" ? `the lair in ${e.room}` : e.source === "hazard" ? `the hazard in ${e.room}` : `Lair Rooms, Depth ${enc.level}`;
     ui.notifications.info(`Encounter on level ${enc.level}: ${roll.total} - ${e.name}, from ${where}.`);
@@ -241,7 +248,7 @@ function encounterButtons(page, enc)
         sev.currentTarget.disabled = true;
         try
         {
-          const { spawnNamedCreature } = await import("/systems/vaarn/module/actor/bestiary-spawn.js");
+          const { spawnNamedCreature } = await import("../actor/bestiary-spawn.js");
           const actor = await spawnNamedCreature(name, { folder: await vaultLevelFolderId(page.parent.name, enc.level) });
           if(!actor) throw new Error(`${name} is not in the Bestiary.`);
           ui.notifications.info(`Spawned ${actor.name} in "${folderPathOf(actor)}"; its sheet's Roll Encounter rolls how many.`);

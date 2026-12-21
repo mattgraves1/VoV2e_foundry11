@@ -44,6 +44,8 @@
  * names such creatures and fails until each is acknowledged in NO_ART.
  */
 
+import { filePicker } from "../compat.js";
+
 // The creatures whose token art only exists as numbered variants
 // (Bandit_1..7, Cacklemaw_1.., Cacklemaw_Virago_1.., Exemplar_1..) with no
 // bare filename — default to "_1" for these; Matt can browse the other
@@ -74,6 +76,8 @@ const FILENAME_OVERRIDES = {
   "Kronophage": "Kronophage_1_main.png",
   // JADE IBIS names the creature "Infant Ramworm" (2026-09-21); the art file keeps its name.
   "Infant Ramworm": "Ramworm.png",
+  // 2026-10-17: the Walking Womb's spawn, drawn as part two of the Womb's art.
+  "Foetal Predator": "Walking_Womb_2_foetal_predator.png",
 };
 
 // No usable token art exists for these at all (known gaps): Planeyfolk has
@@ -204,7 +208,7 @@ export async function artAvailable()
 {
   try
   {
-    const listing = await FilePicker.browse("data", ART_DIR);
+    const listing = await filePicker().browse("data", ART_DIR);
     const files = listing?.files ?? [];
     artFiles = new Set(files.map(f => decodeURIComponent(String(f)).split("/").pop()));
     return artFiles.size > 0;

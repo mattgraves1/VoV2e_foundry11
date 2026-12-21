@@ -17,8 +17,10 @@ export const MUSIC_PLAYLIST = {
   licence: "CC BY 4.0",
   licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
   tracks: [
-    { name: "Confined Space", file: "confined-space.ogg" },
-    { name: "Fighting Ideas", file: "fighting-ideas.ogg" },
-    { name: "Red Prophet",    file: "red-prophet.ogg" }
+    { name: "Confined Space",    file: "confined-space.ogg" },
+    { name: "Faa Dance",         file: "faa-dance.ogg" },
+    { name: "Fighting Ideas",    file: "fighting-ideas.ogg" },
+    { name: "Red Prophet",       file: "red-prophet.ogg" },
+    { name: "Speaking Newbeast", file: "speaking-newbeast.ogg" }
   ]
 };

@@ -37,6 +37,7 @@
 import { generateRegion, parseRegionCode, SCENE_LIMIT } from "./region-layout.js";
 import { nameRegion } from "./region-names.js";
 import { paintRegion, paintMarker, markerRadius, markerReach, loadRegionIcons, toPx, TYPE_ICON, SURROUND, tintOf } from "./region-paint.js";
+import { filePicker, sceneLook } from "../compat.js";
 
 export const SCENE_FOLDER = "Region Scenes";
 export const PARTY_NAME = "Party";
@@ -148,7 +149,7 @@ async function makeMarkers(W, s, dir, icons)
 export async function ensureMarkers(pairs, s, dir, icons)
 {
   icons ??= await loadRegionIcons();
-  const have = new Set((await FilePicker.browse("data", dir)).files.map(x => x.split("/").pop()));
+  const have = new Set((await filePicker().browse("data", dir)).files.map(x => x.split("/").pop()));
   const size = markerSize(s), need = new Map();
   for(const [type, ls] of pairs) { const name = markerFile(type, ls, s); if(!have.has(name)) need.set(name, [type, ls]); }
   for(const [name, [type, landscape]] of need)
@@ -157,7 +158,7 @@ export async function ensureMarkers(pairs, s, dir, icons)
     c.width = c.height = size;
     paintMarker(c.getContext("2d"), { x: size / 2, y: size / 2 }, s, type, tintOf(landscape), icons);
     const blob = await new Promise(resolve => c.toBlob(resolve, "image/webp", 0.95));
-    const up = await FilePicker.upload("data", dir, new File([blob], name, { type: "image/webp" }), {}, { notify: false });
+    const up = await filePicker().upload("data", dir, new File([blob], name, { type: "image/webp" }), {}, { notify: false });
     if(!up?.path) throw new Error(`The ${type} marker did not upload.`);
   }
 }
@@ -165,16 +166,16 @@ export async function ensureMarkers(pairs, s, dir, icons)
 export async function markerDirectory()
 {
   const dir = `${await mapDirectory()}/markers`;
-  const parent = await FilePicker.browse("data", MAP_DIR());
-  if(!parent.dirs.includes(dir)) await FilePicker.createDirectory("data", dir);
+  const parent = await filePicker().browse("data", MAP_DIR());
+  if(!parent.dirs.includes(dir)) await filePicker().createDirectory("data", dir);
   return dir;
 }
 
 async function mapDirectory()
 {
   const dir = MAP_DIR();
-  const world = await FilePicker.browse("data", `worlds/${game.world.id}`);
-  if(!world.dirs.includes(dir)) await FilePicker.createDirectory("data", dir);
+  const world = await filePicker().browse("data", `worlds/${game.world.id}`);
+  if(!world.dirs.includes(dir)) await filePicker().createDirectory("data", dir);
   return dir;
 }
 
@@ -206,7 +207,7 @@ export async function makeRegionScene(journal)
   paintRegion(canvas.getContext("2d"), W, g.view, { w: g.width, h: g.height }, { routes: false, labels: false, grid: false, locations: "plain", icons, dpr: 1 });
   const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.9));
   const file = new File([blob], `${slug(journal.name)}-${journal.id}-${Date.now()}.webp`, { type: "image/webp" });
-  const upload = await FilePicker.upload("data", await mapDirectory(), file, {}, { notify: false });
+  const upload = await filePicker().upload("data", await mapDirectory(), file, {}, { notify: false });
   if(!upload?.path) throw new Error("The region's map did not upload.");
 
   let folder = game.folders.find(x => x.name === SCENE_FOLDER && x.type === "Scene");
@@ -224,13 +225,13 @@ export async function makeRegionScene(journal)
   const pinSize = Math.round((S / Math.sqrt(3)) * 0.82 * 1.45);
   const scene = await Scene.create({
     name: journal.name, folder: folder.id, active: false, navigation: false,
-    width: g.width, height: g.height, padding: 0, backgroundColor: SURROUND,
-    background: { src: upload.path },
+    width: g.width, height: g.height, padding: 0,
+    ...sceneLook({ src: upload.path, color: SURROUND, globalLight: false, darkness: 0, fog: true }),
     grid: { type: CONST.GRID_TYPES.HEXODDR, size: S, distance: 1, units: "days", alpha: 0.15 },
     // global light OFF: in Foundry 11 a token sees everything lit in its line of sight at any range, so with global
     // light on the party saw the whole map; off, with darkness 0, it sees its range in full colour and explored
     // ground stays as remembered map (tested 2026-10-03, Group 493)
-    tokenVision: true, fogExploration: true, globalLight: false, darkness: 0,
+    tokenVision: true,
     initial: { x: Math.round(start.x), y: Math.round(start.y), scale: 0.6 },
     // a GM pin per location: GM-only, as its page is (a pin follows its page's permission); global, so the GM sees
     // it wherever the party token cannot

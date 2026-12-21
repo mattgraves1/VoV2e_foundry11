@@ -425,7 +425,7 @@ export const BESTIARY = [
     ],
     routines: [[0],[1]],
     rules: [
-      {"name":"The Brood","text":"The Mother births d6 Broodlings [LVL 0 (1 HP), AV 12, Bite (d4)] per combat round and 2d6 Broodlings on death. Fire or blast attacks prevent this.","perRound":true,"spawn":{"creature":"Broodling","dice":"1d6"}},
+      {"name":"The Brood","text":"The Mother births d6 Broodlings [LVL 0 (1 HP), AV 12, Bite (d4)] per combat round and 2d6 Broodlings on death. Fire or blast attacks prevent this.","perRound":true,"spawn":{"creature":"Broodling","dice":"1d6"},"deathSpawn":{"creature":"Broodling","dice":"2d6","note":"Fire or blast attacks prevent this."}},
     ],
     bio: "<p>A mother's first duty is to her children, and she is no exception. In fungal forests and wind-swept canyons, she hunts, nurturing her brood inside her swollen abdomen. She approaches sleeping travellers from above, swaddling them in blankets tight enough to hush their cries before her sons and daughters emerge to feast.</p><p><b>The Brood:</b> The Mother births d6 Broodlings [LVL 0 (1 HP), AV 12, Bite (d4)] per combat round and 2d6 Broodlings on death. Fire or blast attacks prevent this.</p>" },
 
@@ -1994,7 +1994,23 @@ export const BESTIARY = [
     abilities: [
       {"name":"Slam","carried":false,"text":"Slam (d8)","effects":[{"kind":"damage","dice":"1d8"}]},
     ],
+    rules: [
+      {"name":"Birth","text":"On death, births d6 Foetal Predators (LVL 1, AV 13, d6 bite). Fire prevents this.","deathSpawn":{"creature":"Foetal Predator","dice":"1d6","note":"Fire prevents this."}},
+    ],
     bio: "<p>Shambling blind mound of pregnant flesh. On death, births d6 Foetal Predators (LVL 1, AV 13, d6 bite). Fire prevents this.</p>" },
+
+  // Added 2026-10-17 (Matt): the stat line inside the Walking Womb's text -
+  // "d6 Foetal Predators (LVL 1, AV 13, d6 bite)" - given its own entry, the
+  // Broodling's precedent. Biological as its Womb; 4 HP as the Level 1 Buzzblade
+  // Drone. The book prints no morale or number encountered: morale is the
+  // Referee's, and the count comes from the Womb.
+  { name: "Foetal Predator", moraleMode: "gm", types: ["biological"], level: 1, hp: 4, av: 13, moraleBonus: 0, moraleNote: "the book gives it no morale", enc: "-",
+    atk: "Bite (d6)",
+    abilities: [
+      {"name":"Bite","carried":false,"text":"Bite (d6)","effects":[{"kind":"damage","dice":"1d6"}]},
+    ],
+    routines: [[0]],
+    bio: "<p>Born d6 at a time from a dying Walking Womb, unless fire takes it first.</p>" },
 
   // Added 2026-10-04 (Matt, Generated Gear and Attacks as Items): the Lizard
   // Rancher NPC career's "Tame War Lizard (Level 1, AV 14, d6 bite)", given an

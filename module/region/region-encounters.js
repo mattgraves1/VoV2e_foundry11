@@ -28,6 +28,7 @@
 import { encounterTable, creatureOf } from "./region-data.js";
 import { bestiaryNameOf } from "./region-names.js";
 import { resultGeneratorsOf, generatorMarker } from "../actor/encounter-spawn.js";
+import { evaluateRoll, resultText, resultTextData } from "../compat.js";
 
 /** The generator a result with no stat block names (Lost NPC, Trade Caravan ...), or null. Pure. */
 const generatorOf = text => resultGeneratorsOf(text)[0]?.result ?? null;
@@ -145,8 +146,8 @@ export const TABLE_FOLDER = "Region Tables";
 function entriesOfTable(table, die)
 {
   return [...table.results].sort((a, b) => a.range[0] - b.range[0]).filter(r => r.range[0] <= die)
-    .map(r => ({ text: r.text, source: r.getFlag("vaarn", "regionMonster") ? "monster" : r.getFlag("vaarn", "regionLocal") ? "local" : "table",
-                 creature: bestiaryNameOf(creatureOf(r.text)), generator: generatorOf(r.text) }));
+    .map(r => ({ text: resultText(r), source: r.getFlag("vaarn", "regionMonster") ? "monster" : r.getFlag("vaarn", "regionLocal") ? "local" : "table",
+                 creature: bestiaryNameOf(creatureOf(resultText(r))), generator: generatorOf(resultText(r)) }));
 }
 /** The die a section rolls: its RollTable's formula, or its flag's. */
 const dieOf = (table, f) => Number(String(table?.formula ?? "").match(/d(\d+)/)?.[1]) || f.die;
@@ -166,7 +167,7 @@ export async function entriesOfPage(page)
 export async function rollSection(page)
 {
   const entries = await entriesOfPage(page);
-  const roll = await new Roll(`1d${entries.length}`).evaluate();
+  const roll = await evaluateRoll(new Roll(`1d${entries.length}`));
   return { total: roll.total, entries, entry: entries[roll.total - 1] };
 }
 
@@ -191,7 +192,7 @@ export async function createSectionTables(journal)
       name: `${journal.name}: ${page.name}`, folder: folder.id, formula: `1d${entries.length}`,
       description: `${page.name}'s encounters. The die is set on its page; a smaller die rolls only the lower, easier entries.`,
       ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
-      results: entries.map((e, i) => ({ type: CONST.TABLE_RESULT_TYPES.TEXT, text: e.text, range: [i + 1, i + 1], weight: 1,
+      results: entries.map((e, i) => ({ type: CONST.TABLE_RESULT_TYPES.TEXT, ...resultTextData(e.text), range: [i + 1, i + 1], weight: 1,
         flags: { vaarn: { ...(e.source === "monster" ? { regionMonster: true } : {}), ...(e.source === "local" ? { regionLocal: true } : {}) } } })),
       flags: { vaarn: { regionSectionTable: { journalId: journal.id, page: page.id } } }
     });

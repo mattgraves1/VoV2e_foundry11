@@ -207,7 +207,9 @@ async function syncPlayerOwnership(companion, character)
     ? game.users.filter(u => !u.isGM && character.testUserPermission(u, "OWNER")).map(u => u.id)
     : [];
   const update = {};
-  for(const id of previous) if(!players.includes(id)) update[`ownership.-=${id}`] = null;
+  // INHERIT, not a `-=` key removal: Foundry 14 ignores that on ownership
+  // (found on 14.371, Group 677); INHERIT reads as no entry on every version.
+  for(const id of previous) if(!players.includes(id)) update[`ownership.${id}`] = CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT;
   for(const id of players) update[`ownership.${id}`] = CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
   update[`flags.${SCOPE}.${GRANT_FLAG}`] = players;
   await companion.update(update);

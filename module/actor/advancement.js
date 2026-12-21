@@ -92,6 +92,7 @@ function noLevelHP(actor)
 }
 import { supersedeUnarmedReplacers, restoreBakedItemEffects,
          companionWeaponsOf } from "./item-effects.js";
+import { evaluateRoll } from "../compat.js";
 
 export const ABILITY_KEYS = ["str", "dex", "con", "int", "psy", "ego"];
 export const ABILITY_LABEL = { str: "STR", dex: "DEX", con: "CON", int: "INT", psy: "PSY", ego: "EGO" };
@@ -460,7 +461,7 @@ export async function applyLevelUp(actor, state)
     if(state.hp && !noLevelHP(actor))
     {
       const r = new Roll("1d8");
-      await r.evaluate();
+      await evaluateRoll(r);
       entry.hp = r.total;
       Object.assign(updates, maxHpChange(actor, { add: r.total }));
       lines.push(`<li>Maximum HP +${r.total} (1d8)${gmHP(actor, ` &rarr; ${updates["system.health.max"]}`)}</li>`);
@@ -474,7 +475,7 @@ export async function applyLevelUp(actor, state)
 
   // Read fresh: the grants above create Items whose bake writes to the actor,
   // and the ledger must not be written from a stale copy of the array.
-  const ledger = duplicate(actor.system.advancement ?? []);
+  const ledger = foundry.utils.duplicate(actor.system.advancement ?? []);
   ledger.push(entry);
   await actor.update({ "system.advancement": ledger });
 
@@ -590,7 +591,7 @@ export async function loseLevels(actor, count = 1, { zeroXp = false, reason = ""
 {
   if(!actor || actor.type !== "character") return;
 
-  const ledger = duplicate(actor.system.advancement ?? []);
+  const ledger = foundry.utils.duplicate(actor.system.advancement ?? []);
   const lines = [];
   let refused = false;
 
@@ -799,7 +800,7 @@ export function petAdvancementOptions(companion)
     out.push({ key: "damage", label: "Damage dice one step (maximum d12)" });
   if(Number(companion.system.morale?.value ?? 0) < PET_MORALE_MAX)
     out.push({ key: "morale", label: `Morale +2 (maximum ${PET_MORALE_MAX})` });
-  if(Number(companion.system.armor?.value ?? 0) < PET_AV_MAX)
+  if(Number(companion._source.system?.armor?.value ?? 0) < PET_AV_MAX)
     out.push({ key: "av", label: `AV +1 (maximum ${PET_AV_MAX})` });
   return out;
 }
@@ -999,11 +1000,14 @@ export async function applyCompanionLevelUp(companion)
   }
   else if(choice === "av")
   {
-    const from = Number(companion.system.armor?.value ?? 0);
+    // The stored AV: the prepared one carries live bonuses (actor.js), which
+    // the +1 would write into the base, and the undo would restore.
+    const from = Number(companion._source.system?.armor?.value ?? 0);
     const to = Math.min(PET_AV_MAX, from + 1);
     updates["system.armor.value"] = to;
     entry.option = { kind: "av", from, to };
-    lines.push(`<li>AV +1 &rarr; ${to}</li>`);
+    // What the sheet will show: the new base plus any live bonus.
+    lines.push(`<li>AV +1 &rarr; ${to + (Number(companion.system.armor?.value ?? 0) - from)}</li>`);
   }
   else if(choice === "damage")
   {

@@ -1,6 +1,7 @@
 import { KnaveActorSheet } from "./actor-sheet.js";
 import { crewSlots, crewRefusal, attackSource, assignCrew, clearCrew } from "./vehicle-crew.js";
 import { levelTradeValue } from "./level-trade-value.js";
+import { evaluateRoll } from "../compat.js";
 
 /**
  * Vehicle sheet — Vehicle Stat Block Import, 2026-09-18.
@@ -16,7 +17,7 @@ export class VaarnVehicleSheet extends KnaveActorSheet
   /** @override */
   static get defaultOptions()
   {
-    return mergeObject(super.defaultOptions,
+    return foundry.utils.mergeObject(super.defaultOptions,
     {
       classes: ["knave", "sheet", "actor", "vehicle"],
       template: "systems/vaarn/templates/actor/vehicle-sheet.html",
@@ -27,9 +28,9 @@ export class VaarnVehicleSheet extends KnaveActorSheet
   }
 
   /** @override */
-  getData()
+  async getData()
   {
-    const data = super.getData();
+    const data = await super.getData();
     const crew = this.actor.system.crew ?? {};
     data.crew = {
       pilotLabel: crew.pilotLabel || "Pilot",
@@ -126,7 +127,7 @@ export class VaarnVehicleSheet extends KnaveActorSheet
     if(!game.user.isGM) return ui.notifications.warn("Only the Referee rolls a vehicle's Speed.");
     const die = speedDieOf(this.actor);
     if(!die) return;
-    const r = new Roll(die).evaluate({async: false});
+    const r = await evaluateRoll(new Roll(die));
     await this.actor.update({ "system.speed": `+${r.total}`, "flags.vaarn.speedDie": die });
     r.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this.actor }),
                   flavor: `<b>Speed</b> (${die}) — ${this.actor.name}'s Speed is now +${r.total}` });

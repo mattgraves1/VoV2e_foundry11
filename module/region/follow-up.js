@@ -13,7 +13,8 @@
  * Settlement Creation.
  */
 
-import { FOLLOW_UPS, followUpLabel, pageFollowUps, SETTLEMENT_PAGE_TYPE } from "./follow-up-data.js";
+import { FOLLOW_UPS, followUpLabel, pageFollowUps, SETTLEMENT_PAGE_TYPE, stoppedNote, distantVaults } from "./follow-up-data.js";
+import { evaluateRoll } from "../compat.js";
 
 const rerender = page => page.parent?.sheet?.rendered ? page.parent.sheet.render(false) : page.sheet?.render(false);
 const MADE_HEAD = "<h3>Made here</h3>";
@@ -43,14 +44,14 @@ export async function linkMade(page, docs, from)
 }
 
 /** Ask one question with a select; resolves with the chosen value, or null when closed. */
-function ask(title, label, options)
+function ask(title, label, options, ok = "Create")
 {
   return new Promise(resolve =>
   {
     new Dialog({
       title,
       content: `<div class="form-group"><label>${label}</label><select name="pick">${options.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>`,
-      buttons: { ok: { label: "Create", callback: html => resolve(html.find('select[name="pick"]').val()) } },
+      buttons: { ok: { label: ok, callback: html => resolve(html.find('select[name="pick"]').val()) } },
       default: "ok",
       close: () => resolve(null)
     }).render(true);
@@ -76,7 +77,7 @@ export async function makeDocs(f, { folder = null } = {})
     case "item":
     {
       const builders = await import("../item/loot-builders.js");
-      const n = f.count ? Math.max(1, (await new Roll(f.count).evaluate()).total) : 1;
+      const n = f.count ? Math.max(1, (await evaluateRoll(new Roll(f.count))).total) : 1;
       const data = [];
       for(let i = 0; i < n; i++) data.push(...await builders[f.builder]());
       const items = await getDocumentClass("Item").createDocuments(data);
@@ -163,9 +164,28 @@ async function makeFollowUp(page, { label, value, followUp: f })
       const name = (page.parent?.getFlag("vaarn", "settlement") ? page.parent.name : page.name.replace(/^\d+\.\s*/, "")) + " Vault";
       return openVaultTuner({ ...MODULE_DEFAULT, seed: newSeed() }, { name, onGenerated: journal => linkMade(page, [journal], from) });
     }
+    case "distantVault":
+    {
+      // Distant Vault Pick (RULED 2026-10-17, Matt): one of the region's other vaults, furthest first by travel days,
+      // picked by the Referee - an unknown vault, or a known one given a reason to go - and linked, where its reveal
+      // eye shows it to players. Never a new vault: none in the region says so on the page.
+      const journal = page.parent, rf = journal?.getFlag("vaarn", "region");
+      const at = page.getFlag("vaarn", "regionLocation")?.loc;
+      if(!rf || at === undefined || at === null) throw new Error("this page is not a region location.");
+      const { regionFromFlag } = await import("./region-scene.js");
+      const vaults = distantVaults(regionFromFlag(rf), at).filter(v => v.loc.page && journal.pages.get(v.loc.page));
+      if(!vaults.length) return page.update({ "text.content": (page.text.content ?? "") + `<p><i>No other vault in this region.</i> (from ${from})</p>` });
+      const span = v => v.days !== null ? `${v.days} day${v.days === 1 ? "" : "s"} away` : `no route, ${v.hexes} hexes away`;
+      const pick = await ask("Pick the distant vault", "Vault", vaults.map((v, i) => [String(i), `${journal.pages.get(v.loc.page).name} - ${span(v)}`]), "Link");
+      if(pick === null) return;
+      return linkMade(page, [journal.pages.get(vaults[Number(pick)].loc.page)], from);
+    }
     case "faction":
     {
       const { VaarnFactionBrowser } = await import("../actor/faction-browser.js");
+      // An open browser turns to this faction rather than a second taking over its window.
+      const open = Object.values(ui.windows).find(w => w instanceof VaarnFactionBrowser);
+      if(open) { open.selectedName = f.faction; return open.render(true); }
       return new VaarnFactionBrowser({ selectedName: f.faction }).render(true);
     }
     case "place":
@@ -242,6 +262,8 @@ export function followUpBox(page)
   {
     // an inner place's own results say which place they belong to
     const where = r.segment ? `${r.segType} › ` : "";
+    // Repeated Place Type Stops Nesting (RULED 2026-10-17, Matt): said, so it reads as meant and not as a bug
+    if(r.stopped) { box.append($(`<p style="margin:2px 0"><i>${where}${r.value}: ${stoppedNote(r.stopped)}</i></p>`)); continue; }
     const b = $(`<button type="button" title="${`${where}${r.label}: ${r.value}`.replace(/"/g, "")}">${where}${r.value}: ${followUpLabel(r.followUp)}</button>`);
     b.click(async ev =>
     {

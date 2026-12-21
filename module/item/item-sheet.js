@@ -13,16 +13,17 @@ import { effectRows, bindEffectsTab } from "./effect-builder.js";
 import { exoticaSuggestionsFor } from "./exotica-generator-suggestions.js";
 import { giftLibraryFor } from "./gift-library.js";
 import { usageDieOf, statNotesOf, sentenceUsageSize, tradeBuyersOf, qualityReadout } from "../effects/item-stats.js";
+import { ItemSheetV1, enrichHTML, textEditor } from "../compat.js";
 
 /**
  * Extend the basic ItemSheet with some very simple modifications
  * @extends {ItemSheet}
  */
-export class KnaveItemSheet extends ItemSheet {
+export class KnaveItemSheet extends ItemSheetV1 {
 
   /** @override */
   static get defaultOptions() {
-    return mergeObject(super.defaultOptions, {
+    return foundry.utils.mergeObject(super.defaultOptions, {
       classes: ["knave", "sheet", "item"],
       width: 520,
       height: 480,
@@ -55,7 +56,7 @@ export class KnaveItemSheet extends ItemSheet {
   /* -------------------------------------------- */
 
   /** @override */
-  getData() {
+  async getData() {
     let data = super.getData();
     data.dtypes = ["String", "Number", "Boolean"];
 
@@ -164,6 +165,10 @@ export class KnaveItemSheet extends ItemSheet {
     data.builtSuggestions = this.item.type === "exotica" ? exoticaSuggestionsFor(this.item) : [];
     // The Gift Effect Library on every Gift's Effects tab (ruling 2, 2026-10-09).
     data.giftLibrary = this.item.type === "gift" ? giftLibraryFor(this.item) : [];
+
+    // The description as its editor shows it: links, rolls, secret blocks for owners only (compat.js enrichHTML).
+    data.enrichedDescription = await enrichHTML(data.data?.system?.description,
+      { secrets: this.item.isOwner, rollData: this.item.getRollData?.() ?? {}, relativeTo: this.item });
 
     return data;
   }
@@ -279,7 +284,7 @@ export class KnaveItemSheet extends ItemSheet {
     {
       ev.preventDefault();
       ev.stopPropagation();
-      const data = TextEditor.getDragEventData(ev);
+      const data = textEditor().getDragEventData(ev);
       if(data?.type !== "Item") return;
       const dropped = await fromUuid(data.uuid);
       if(!dropped || dropped.id === item.id) return;

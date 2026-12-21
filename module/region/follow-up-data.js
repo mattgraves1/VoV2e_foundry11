@@ -17,12 +17,16 @@
  *   composite  a composite generator rolled into the page as a section
  *   cache      a treasure cache of a fixed type, its size asked each time (RULED)
  *   vault      the Vault Settings Tuner, the vault linked
+ *   distantVault  one of the region's other vaults, picked from a list and linked (Distant Vault Pick, RULED
+ *              2026-10-17, Matt) - a pointer to a place that exists, never a new one
  *   faction    the Faction Browser opened at a faction
  *   creature   a named Bestiary creature spawned into Generated Creatures, linked
  *   place      another location type, rolled into the page as its own section
  *              (Place Within a Place, RULED 2026-10-08); a Settlement is built as
  *              its own journal and map, linked (Settlement Creation chunk 7)
  */
+
+import { hdist } from "./region-layout.js";
 
 const item = builder => ({ kind: "item", builder });
 const composite = key => ({ kind: "composite", key });
@@ -32,7 +36,7 @@ const place = type => ({ kind: "place", type });
 const seek = type => ({ kind: "place", type, seek: true });
 const DRUG = item("buildDrug"), EXOTICA = item("buildAdvancedExotica"), IMPLANT = item("buildAdvancedImplant");
 const GIFT = item("buildGift"), MUTATION = item("buildMutation"), POISON = item("buildPoison");
-const MONSTER = { kind: "monster" }, DAEMON = { kind: "daemon" }, VAULT = { kind: "vault" };
+const MONSTER = { kind: "monster" }, DAEMON = { kind: "daemon" }, VAULT = { kind: "vault" }, DISTANT_VAULT = { kind: "distantVault" };
 const TITAN = { kind: "faction", faction: "Titan Cults" };
 const AUTARCH = composite("autarchs"), PETTY_GOD = composite("petty_gods");
 
@@ -129,7 +133,7 @@ export const FOLLOW_UPS = {
     "Sanctum Location": { "Beside Oasis": place("Oasis") },
   },
   "Science-Mystic's Abode": {
-    "They Want": { "Armed Escort to Explore a Distant Vault": VAULT, "A Fabled Chemical Substance, Found In Nearby Ruin": place("Ruin") },
+    "They Want": { "Armed Escort to Explore a Distant Vault": DISTANT_VAULT, "A Fabled Chemical Substance, Found In Nearby Ruin": place("Ruin") },
   },
   "Hegemony Outpost": {
     "Unit Type": { "D6 Deserters (as Bandits)": place("Bandit Camp") },
@@ -218,6 +222,7 @@ export function followUpLabel(f)
     case "daemon": return "Generate the Quantum Daemon...";
     case "composite": return { autarchs: "Roll the Autarch", petty_gods: "Roll the Petty God", assassins: "Roll the assassin", trade_caravans: "Roll the caravan" }[f.key] ?? "Roll it";
     case "vault": return "Generate the vault...";
+    case "distantVault": return "Pick the distant vault...";
     case "faction": return `Open ${f.faction}`;
     case "creature": return `Spawn a ${f.name}`;
     case "cache": return f.size ? `Generate the ${f.size.toLowerCase()} ${f.type.toLowerCase()} cache` : `Generate the ${f.type.toLowerCase()} cache...`;
@@ -305,11 +310,66 @@ export function pageFollowUps(html, pageType)
     if(!seg.type) return;
     for(const f of followUpsOf(seg.type, pageLines(seg.html), { places: true }))
     {
-      // a place is made once: its section exists - or, for a Settlement, which is its own journal, its Made here line
+      const from = `(from ${f.label}: ${f.value})`;
+      // a place is made once: its section exists - or, for a Settlement, which is its own journal, its Made here line;
+      // a distant vault once it is picked, or the page says there is none
       const made = f.followUp.kind === "place" && (segs.some(s => s.parent === i && s.from === `${f.label}: ${f.value}`)
-        || ((f.followUp.type === "Settlement" || f.followUp.seek) && String(html ?? "").includes(`(from ${f.label}: ${f.value})`)));
-      if(!made) out.push({ segment: i, segType: seg.type, ...f });
+        || ((f.followUp.type === "Settlement" || f.followUp.seek) && String(html ?? "").includes(from)))
+        || f.followUp.kind === "distantVault" && String(html ?? "").includes(from);
+      if(made) continue;
+      // Repeated Place Type Stops Nesting (RULED 2026-10-17, Matt): a place of a type already in this chain - the
+      // page's own, or any place this one is nested in - is not made again; the result says so instead of a button.
+      const t = nestedTypeOf(f.followUp);
+      const stopped = t && chainTypes(segs, i).includes(t) ? t : null;
+      out.push({ segment: i, segType: seg.type, ...f, ...(stopped ? { stopped } : {}) });
     }
   });
   return out;
+}
+
+/**
+ * The location type a follow-up would nest at this spot: a vault, or a place rolled into the page - not a pointer to
+ * one the region already holds (find-or-roll, the Distant Vault Pick), which nests nothing. null for anything else.
+ */
+export function nestedTypeOf(f)
+{
+  if(f?.kind === "vault") return "Vault";
+  if(f?.kind === "place" && !f.seek) return f.type;
+  return null;
+}
+
+/** The types of segment i and every place it is nested in, up to the page's own. */
+export function chainTypes(segs, i)
+{
+  const out = [];
+  for(let k = i; k !== null && k !== undefined; k = segs[k].parent) if(segs[k].type) out.push(segs[k].type);
+  return out;
+}
+
+/** What a stopped result says in place of its button. */
+export const stoppedNote = type => `Stopped: a ${type} is already here.`;
+
+/**
+ * DISTANT VAULT PICK (foundry-system-index.csv row of that name, RULED 2026-10-17, Matt): the region's Vault
+ * locations other than `fromId`, furthest first by travel days along the routes (ruling 1); a vault no route reaches
+ * comes last, by hex distance. W is a region as regionFromFlag rebuilds it ({ locs, routes }). Pure, for the test.
+ * Returns [{ loc, days, hexes }] - days is null when no route reaches it.
+ */
+export function distantVaults(W, fromId)
+{
+  const days = new Map([[fromId, 0]]), done = new Set();
+  const adj = new Map(W.locs.map(l => [l.id, []]));
+  for(const R of W.routes ?? []) { adj.get(R.a)?.push([R.b, R.days]); adj.get(R.b)?.push([R.a, R.days]); }
+  for(;;)
+  {
+    let u = null, ud = Infinity;
+    for(const [id, d] of days) if(!done.has(id) && d < ud) { ud = d; u = id; }
+    if(u === null) break;
+    done.add(u);
+    for(const [v, w] of adj.get(u) ?? []) if(ud + w < (days.get(v) ?? Infinity)) days.set(v, ud + w);
+  }
+  const from = W.locs.find(l => l.id === fromId);
+  return W.locs.filter(l => l.type === "Vault" && l.id !== fromId)
+    .map(loc => ({ loc, days: days.has(loc.id) ? days.get(loc.id) : null, hexes: from ? hdist(from, loc) : null }))
+    .sort((a, b) => (a.days === null) - (b.days === null) || (b.days ?? 0) - (a.days ?? 0) || (b.hexes ?? 0) - (a.hexes ?? 0));
 }

@@ -365,6 +365,8 @@ function lineFor({ actor, entry }, round)
       `data-label="${entry.name}">${hpTickLabel(hpTickNow(entry), nameOf(actor))}</button>`
     // A per-round spawn (Actor Spawning from Bestiary, 2026-09-24): the
     // Brood Mother's Brood. GM-only, rolls the count and spawns beside her.
+    // What prevents the birth is in the rule's own text, which this card
+    // already prints - shown once (RULED 2026-10-17, Matt).
     : entry.spawn
     ? `<button type="button" class="vaarn-round-spawn" data-actor-id="${actorRef(actor)}" data-entry-id="${entry.id}" ` +
       `data-label="${entry.name}">Birth ${entry.spawn.dice} ${entry.spawn.creature}s beside ${nameOf(actor)}</button>`

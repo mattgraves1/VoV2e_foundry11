@@ -18,6 +18,7 @@
 import { DEFAULT_DIE, partySettlement, settlementTable } from "./settlement-encounters.js";
 import { regionCheckKind } from "../region/region-encounters.js";
 import { resolveEncounterCreatures, spawnMarker, resultGeneratorsOf, generatorMarker, PACKS } from "../actor/encounter-spawn.js";
+import { evaluateRoll, onRenderChatMessage, resultText, resultChatText, rollVisibility } from "../compat.js";
 
 export const CHANGES_TABLE = "Settlement Changes";
 export const CHANGES_HEADING = "<h3>Changes</h3>";
@@ -66,7 +67,7 @@ export async function partySettlementEntries()
   const loc = partySettlement();
   const table = await settlementTable();
   if(!table) throw new Error("In Settlement Encounters is in no RollTable compendium or the world.");
-  const entries = settlementEntries([...table.results].map(r => ({ range: r.range, text: r.text })), loc?.die ?? DEFAULT_DIE);
+  const entries = settlementEntries([...table.results].map(r => ({ range: r.range, text: resultText(r) })), loc?.die ?? DEFAULT_DIE);
   return { loc, entries, name: loc?.journal.name ?? "In Settlement (no settlement recorded)" };
 }
 
@@ -76,7 +77,7 @@ export async function settlementCheckExtra(envKey, text)
   const kind = regionCheckKind(text);
   if(envKey !== "settlement" || !kind) return "";
   const { loc, entries, name } = await partySettlementEntries();
-  const total = (await new Roll(`1d${entries.length}`).evaluate()).total;
+  const total = (await evaluateRoll(new Roll(`1d${entries.length}`))).total;
   const line = settlementEncounterLine(kind, { settlement: name, entries, total });
   const PO = await import("../time/pending-omen.js");
   if(kind === "omen")
@@ -112,15 +113,15 @@ export async function rollSettlementChange()
   if(!loc) return ui.notifications.warn("Record which settlement the party is in first - on its Overview, or in the Clock's Party settlement.");
   const table = await changesTable();
   if(!table) return ui.notifications.error(`${CHANGES_TABLE} is in no RollTable compendium or the world.`);
-  const roll = await new Roll(table.formula || "1d20").evaluate();
+  const roll = await evaluateRoll(new Roll(table.formula || "1d20"));
   const results = table.getResultsForRoll(roll.total);
   await table.toMessage(results, { roll, messageData: { flavor: `${loc.journal.name}: ${CHANGES_TABLE}` },
-                                   messageOptions: { rollMode: CONST.DICE_ROLL_MODES.PRIVATE } });
+                                   messageOptions: rollVisibility(true) });
   const page = loc.journal.pages.get(loc.journal.getFlag("vaarn", "settlement")?.pages?.overview);
   if(page)
   {
     const { currentTime } = await import("../time/vaarn-time.js");
-    const text = results.map(r => r.getChatText?.() ?? r.text).join(" ");
+    const text = results.map(r => resultChatText(r)).join(" ");
     const html = page.text.content ?? "";
     await page.update({ "text.content": html + (html.includes(CHANGES_HEADING) ? "" : CHANGES_HEADING) + changeRecordHtml({ day: currentTime().day, text }) });
   }
@@ -142,7 +143,7 @@ const carousedOn = message => message.getFlag("vaarn", "caroused") ?? {};
 
 export function registerSettlementClock()
 {
-  Hooks.on("renderChatMessage", (message, html) =>
+  onRenderChatMessage((message, html) =>
   {
     const box = html.find(".vaarn-carouse-offer");
     if(!box.length || !message.getFlag("vaarn", "carouseOffer")) return;

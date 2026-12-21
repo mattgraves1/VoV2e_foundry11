@@ -82,6 +82,7 @@ export const ITEM_FLAG_TRIGGERS = {
   activity:           { item: "use" },
   tempHp:             { item: "use" },
   splitOnDamage:      { item: "when-hit" },
+  deathSpawn:         { item: "on-death" },   // Birth on Death, 2026-10-17
   moraleFail:         { item: "on-failed-save" },
   protector:          { item: "passive" },
   watchdog:           { item: "passive" },
@@ -135,6 +136,7 @@ export const ITEM_FLAG_VERBS = {
   // Chunk 2c-i (RULED 2026-10-06, Matt); every other 2c flag its named handler.
   spawn:             { do: v => ({ verb: "spawn-creature", creature: v.creature, count: v.dice }) },
   spawnNow:          { do: v => ({ verb: "spawn-creature", creature: v.creature, count: v.dice }) },
+  deathSpawn:        { do: v => ({ verb: "spawn-creature", creature: v.creature, count: v.dice }) },
   moraleFail:        { do: v => ({ verb: "damage", dice: v.dice, ...(v.damageTypes?.[0] ? { type: v.damageTypes[0] } : {}) }), resist: () => ({ type: "morale" }) },
   auraAbilityDamage: { do: v => ({ verb: "ability-damage", ability: v.ability, dice: v.dice }), target: () => ({ who: "all-in-range" }) },
   defenseNote:       { do: () => ({ verb: "reminder" }) }
@@ -169,7 +171,9 @@ export const MOVED_FLAGS = new Set(["autoHit", "avAsIf", "advantageVs", "followU
   "avStates", "avStep", "levelDrain", "auraAbilityDamage", "encounterEffect", "activity", "tempHp", "rolledStat", "protector",
   "watchdog", "moraleFail", "usable", "generate", "generatedGear", "defenseNote",
   // Chunk 2c-ii (2026-10-06): a creature rule Item's words - per-round and its dice.
-  "words"]);
+  "words",
+  // Birth on Death (2026-10-17): read from its sentence by bestiary-spawn.js offerDeathBirth.
+  "deathSpawn"]);
 
 /**
  * One Item's flags as sentences: [{ when, do, if?, text, baked? }]. Every

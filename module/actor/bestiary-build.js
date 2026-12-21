@@ -955,7 +955,7 @@ function ruleItemsProper(entry)
   // Thermasaur's Cold Aura - "an item with a damage roll button. GM targets
   // appropriate tokens and rolls for damage, deals the dex dmg and informs if
   // frozen". `auraAbilityDamage` is {ability, dice, atZero}.
-  return (entry.rules || []).filter(r => r.perRound || r.activity || r.levelDrain || r.watchdog || r.protector || r.declaredSpan || r.avStates || r.hpTick || r.spawn || r.spawnNow || r.summonFromDepth || r.summonFromLocation || r.cloneSelf || r.splitOnDamage || r.moraleFail || r.encounterEffect || r.auraAbilityDamage || r.avStep || saveEffectsOf(r).length).map(r => ({
+  return (entry.rules || []).filter(r => r.perRound || r.activity || r.levelDrain || r.watchdog || r.protector || r.declaredSpan || r.avStates || r.hpTick || r.spawn || r.spawnNow || r.deathSpawn || r.summonFromDepth || r.summonFromLocation || r.cloneSelf || r.splitOnDamage || r.moraleFail || r.encounterEffect || r.auraAbilityDamage || r.avStep || saveEffectsOf(r).length).map(r => ({
     name: r.name,
     type: "item",
     img: "icons/svg/clockwork.svg",
@@ -980,13 +980,19 @@ function ruleItemsProper(entry)
     // mechanism and two spread expressions would have the later win.
     // `save` joins the same block, written by the same saveFlag the attack
     // paths use, so the control cannot tell which kind of Item it is on.
-    ...((r.activity || r.levelDrain || r.watchdog || r.protector || r.avStates || r.hpTick || r.spawn || r.spawnNow || r.summonFromDepth || r.summonFromLocation || r.cloneSelf || r.splitOnDamage || r.moraleFail || r.encounterEffect || r.auraAbilityDamage || r.avStep || saveEffectsOf(r).length) ? { flags: { vaarn: {
+    ...((r.activity || r.levelDrain || r.watchdog || r.protector || r.avStates || r.hpTick || r.spawn || r.spawnNow || r.deathSpawn || r.summonFromDepth || r.summonFromLocation || r.cloneSelf || r.splitOnDamage || r.moraleFail || r.encounterEffect || r.auraAbilityDamage || r.avStep || saveEffectsOf(r).length) ? { flags: { vaarn: {
       ...(r.auraAbilityDamage ? { auraAbilityDamage: { ability: checkedAbility(r.auraAbilityDamage.ability, r.auraAbilityDamage), dice: String(r.auraAbilityDamage.dice),
         ...(r.auraAbilityDamage.atZero ? { atZero: r.auraAbilityDamage.atZero } : {}) } } : {}),
       ...(r.encounterEffect ? { encounterEffect: { conditions: [...r.encounterEffect.conditions], text: r.encounterEffect.text,
         ...(r.encounterEffect.verb ? { verb: r.encounterEffect.verb } : {}), ...(r.encounterEffect.ends ? { ends: r.encounterEffect.ends } : {}) } } : {}),
       ...(r.hpTick    ? { hpTick:     hpTickFlag(r.hpTick, r.name) } : {}),
       ...(r.spawn     ? { spawn:      { creature: r.spawn.creature, dice: r.spawn.dice } } : {}),
+      // Birth on Death (RULED 2026-10-17, Matt): births offered to the Referee
+      // when an attack kills the creature - the Walking Womb, the Brood Mother.
+      // `note` is what the book says prevents them: the card states it and the
+      // Referee judges it.
+      ...(r.deathSpawn ? { deathSpawn: { creature: r.deathSpawn.creature, dice: String(r.deathSpawn.dice),
+        ...(r.deathSpawn.note ? { note: r.deathSpawn.note } : {}) } } : {}),
       // Actor Spawning wiring, RULED 2026-09-25 (Matt). A ONE-OFF spawn the
       // Referee triggers from the rule Item - the Legionary's flare, the Copy
       // Cat's Clone Cough - kept apart from the per-round `spawn` above, which

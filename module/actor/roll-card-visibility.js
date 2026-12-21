@@ -55,8 +55,11 @@ export function desiredOwnershipDefault(name)
  * Whisper a private Vaarn table's card to the GM, before it is created.
  *
  * Foundry marks a drawn table's card with the table's id (flags.core.RollTable).
- * A table drawn from a compendium carries an id no world table has, and is
- * left alone: the compendium copies are not the ones the Referee rolls.
+ * A table drawn from a compendium carries an id no world table has, so the
+ * RollTable compendiums' indexes are searched too (RULED 2026-12-20, Matt: a
+ * private table is whispered wherever it is drawn from; a Vault Hazards card
+ * drawn from vaarn.rolltables had posted for everyone). The indexes are built
+ * at load, so this stays synchronous, as a pre-create hook must.
  */
 export function registerRollCardVisibility()
 {
@@ -69,8 +72,9 @@ export function registerRollCardVisibility()
     // posted public.
     const id = message.getFlag?.("core", "RollTable") ?? message._source?.flags?.["core.RollTable"];
     if (!id) return;
-    const table = game.tables?.get(id);
-    if (!table || !isPrivateTable(table.name)) return;
+    const name = game.tables?.get(id)?.name
+      ?? game.packs?.filter(p => p.documentName === "RollTable").map(p => p.index?.get(id)?.name).find(Boolean);
+    if (!name || !isPrivateTable(name)) return;
     message.updateSource({ whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id) });
   });
 }

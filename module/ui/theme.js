@@ -4,6 +4,8 @@
  * Two per-user settings in Configure Settings: a palette and a heading font.
  * Neither draws anything - they put classes on <body> and css/vaarn-theme.css
  * does the rest, scoped to `.knave` windows so chat cards are untouched.
+ * A third, for the world, lets a GM give the guide journals the same look
+ * (guide-pack.js, themeGuide); it is off until a GM ticks it.
  *
  * CLIENT scope on purpose: each person at the table picks what they can read,
  * and switching never changes anyone else's screen. The default is Blue Hour with
@@ -11,9 +13,12 @@
  * of the choices.
  */
 
+import { refreshGuideThemes } from "../guide-pack.js";
+
 const SCOPE = "vaarn";
 const SETTING_THEME = "sheetTheme";
 const SETTING_HEADING = "headingFont";
+const SETTING_GUIDES = "guideTheme";
 
 /** id -> label. `knave` is no theme at all: no body class, the old CSS. */
 export const THEMES = {
@@ -32,14 +37,24 @@ export const HEADING_FONTS = {
   signika: "Signika (Foundry's own)"
 };
 
-/** Swap the body classes to match the stored settings. Safe to call twice. */
+/**
+ * Swap the body classes to match the stored settings. Safe to call twice.
+ *
+ * The main window's body, and on Foundry v14 the body of each detached window: core
+ * copies the body's classes into a detached window when it opens, and again when one of
+ * its own interface settings changes, but not when these settings change.
+ */
 export function applyTheme()
 {
-  const body = document.body;
-  if (!body) return;
   const theme = game.settings.get(SCOPE, SETTING_THEME);
   const heading = game.settings.get(SCOPE, SETTING_HEADING);
+  const detached = [...(foundry.applications?.detached?.windows?.values() ?? [])].map(d => d.window?.document?.body);
+  for (const body of [document.body, ...detached])
+    if (body) themeBody(body, theme, heading);
+}
 
+function themeBody(body, theme, heading)
+{
   for (const cls of [...body.classList])
     if (cls.startsWith("vaarn-theme-") || cls.startsWith("vaarn-heading-") || cls === "vaarn-themed")
       body.classList.remove(cls);
@@ -71,5 +86,14 @@ export function registerThemeSettings()
     choices: HEADING_FONTS,
     default: "theme",
     onChange: applyTheme
+  });
+  game.settings.register(SCOPE, SETTING_GUIDES, {
+    name: "Guides Use the Sheet Theme",
+    hint: "Gives the guide journals (the Player's Guide, Referee's Guide, Ancestries and Region Map Legend, and copies imported from them) the colours and heading font each person chose in Sheet Theme. Off, they keep Foundry's journal look.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: refreshGuideThemes
   });
 }

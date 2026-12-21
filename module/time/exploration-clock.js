@@ -39,6 +39,7 @@ import { regionCheckExtra, partySection, regionSections, setPartySection, SECTIO
 import { pendingOmen, dismissOmen, OMEN_HOOK } from "./pending-omen.js";
 import { partySettlement, setPartySettlement, PARTY_SETTLEMENT_HOOK } from "../settlement/settlement-encounters.js";
 import { settlementCheckExtra, rollSettlementChange, offerCarousing } from "../settlement/settlement-clock.js";
+import { addTokenTool, evaluateRoll } from "../compat.js";
 
 const SCOPE = "vaarn";
 const SETTING_ENV   = "explorationEnvironment";
@@ -189,7 +190,7 @@ export function encounterDisSources()
 export async function rollEncounterCheck(envKey, formula)
 {
   const env = ENVIRONMENTS[envKey] ?? ENVIRONMENTS.vault;
-  const roll = await new Roll(formula).evaluate();
+  const roll = await evaluateRoll(new Roll(formula));
   const text = await pickRangeResult(env.table, roll.total);
   // In a generated vault with the party's level recorded, an Encounter rolls that
   // level's table and an Omen names a creature from it (Vault Encounters from the
@@ -298,7 +299,7 @@ export class VaarnExplorationClock extends Application
   /** @override */
   static get defaultOptions()
   {
-    return mergeObject(super.defaultOptions,
+    return foundry.utils.mergeObject(super.defaultOptions,
     {
       id: "vaarn-exploration-clock",
       classes: ["knave", "vaarn-clock"],
@@ -761,7 +762,7 @@ export class VaarnExplorationClock extends Application
     let roll = null, surprised = false;
     if (!secure)
     {
-      roll = await new Roll("1d6").evaluate();
+      roll = await evaluateRoll(new Roll("1d6"));
       surprised = unsecuredSurprise(roll.total);
     }
 
@@ -898,15 +899,16 @@ export function registerClockControls()
   Hooks.on("getSceneControlButtons", controls =>
   {
     if (!game.user.isGM) return;
-    const tokens = controls.find(c => c.name === "token");
-    if (!tokens) return;
-    tokens.tools.push({
+    // The controls changed shape in v13: compat.js addTokenTool.
+    addTokenTool(controls, {
       name: "vaarn-clock",
       title: "Exploration Clock",
       icon: "fas fa-hourglass-half",
-      button: true,
-      visible: true,
-      onClick: () => new VaarnExplorationClock().render(true)
-    });
+      visible: true
+    }, () =>
+    // The open window if there is one: a second instance under the same id
+    // takes over the open window's element, and the first, closed by its
+    // header X, left the second's hooks to reopen it on the next change.
+      (Object.values(ui.windows).find(w => w instanceof VaarnExplorationClock) ?? new VaarnExplorationClock()).render(true));
   });
 }

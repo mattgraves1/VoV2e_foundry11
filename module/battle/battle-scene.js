@@ -21,6 +21,7 @@
 
 import { generate, rngOf, LS_NAMES, RULED, DEFAULTS } from "./battle-layout.js";
 import { paintScene, hsl2rgb, SURROUND } from "./battle-paint.js";
+import { filePicker, sceneLook } from "../compat.js";
 
 export const BATTLE_SCENE_FOLDER = "Battle Scenes";
 const MAP_DIR = () => `worlds/${game.world.id}/battle-maps`;
@@ -89,8 +90,8 @@ const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^
 async function mapDirectory()
 {
   const dir = MAP_DIR();
-  const world = await FilePicker.browse("data", `worlds/${game.world.id}`);
-  if(!world.dirs.includes(dir)) await FilePicker.createDirectory("data", dir);
+  const world = await filePicker().browse("data", `worlds/${game.world.id}`);
+  if(!world.dirs.includes(dir)) await filePicker().createDirectory("data", dir);
   return dir;
 }
 
@@ -101,17 +102,17 @@ export async function makeBattleScene(o, { name } = {})
   const canvas = paintScene(W, S);
   const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.9));
   const file = new File([blob], `${slug(W.lsName)}-${slug(o.seed)}-${Date.now()}.webp`, { type: "image/webp" });
-  const upload = await FilePicker.upload("data", await mapDirectory(), file, {}, { notify: false });
+  const upload = await filePicker().upload("data", await mapDirectory(), file, {}, { notify: false });
   if(!upload?.path) throw new Error("The battle map did not upload.");
 
   let folder = game.folders.find(x => x.name === BATTLE_SCENE_FOLDER && x.type === "Scene");
   if(!folder) folder = await Folder.create({ name: BATTLE_SCENE_FOLDER, type: "Scene" });
   return Scene.create({
     name: name || `${W.lsName} (${o.seed})`, folder: folder.id, active: false, navigation: false,
-    width: canvas.width, height: canvas.height, padding: 0, backgroundColor: SURROUND,
-    background: { src: upload.path },
+    width: canvas.width, height: canvas.height, padding: 0,
+    ...sceneLook({ src: upload.path, color: SURROUND, globalLight: true, darkness: 0, fog: false }),
     grid: { type: CONST.GRID_TYPES.HEXODDR, ...sceneGrid(o, W.L) },
-    tokenVision: true, fogExploration: false, globalLight: true, darkness: 0,
+    tokenVision: true,
     walls: wallData(W, S),
     flags: { vaarn: { battleScene: { settings: o } } }
   });
